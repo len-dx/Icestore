@@ -71,10 +71,28 @@ class Pairing:
             log.line("pairing: cannot listen: %s" % err_text(e))
             self._announcer.withdraw()
             return self._fail("Pairing could not start: no port is free.")
-        log.line("pairing: waiting for Settings on port %d through %s; A %s, TTL %d s" % (
-            self.port, ", ".join(self._announcer.way_names), netinfo.shown(wifi.ipv4), TTL))
+        family = "IPv6 dual-stack" if self._listener.family == socket.AF_INET6 else "IPv4"
+        log.line("pairing: waiting for Settings on %s:%d (%s, %s idx=%d, v6=%s) through %s; A %s, TTL %d s" % (
+            netinfo.shown(self._listener.getsockname()[0]), self.port, family, wifi.name, wifi.ifindex,
+            netinfo.shown(wifi.ipv6) if wifi.ipv6 else "none", ", ".join(self._announcer.way_names),
+            netinfo.shown(wifi.ipv4), TTL))
+        self._probe_listener(wifi.ipv4)
         self._set("announcing")
         self._thread.start()
+
+    def _probe_listener(self, ip: str) -> None:
+        """Checks whether this device can reach the pairing port on its own Wi-Fi IPv4 address."""
+        try:
+            with socket.create_connection((ip, self.port), timeout=1.0):
+                pass
+            if not select.select([self._listener], [], [], 0.2)[0]:
+                log.line("pairing: self-probe connected, listener not readable")
+                return
+            probe, addr = self._listener.accept()
+            probe.close()
+            log.line("pairing: self-probe ok (%s -> %s)" % (netinfo.shown(addr[0]), netinfo.shown(ip)))
+        except OSError as e:
+            log.line("pairing: self-probe failed: %s" % err_text(e))
 
     def wait(self, timeout: float) -> bool:
         """Whether it has ended: then there is a `record`, or a `reason` why not."""
@@ -151,6 +169,8 @@ class Pairing:
                     due = now + (1 if now < fast_until else 3)
                 lost = not self._accept() or lost
         finally:
+            log.line("pairing: ended (state=%s, sent=%d, failed=%d, suspended=%s)" % (
+                self.state, self._announcer.sent, self._announcer.failed, self.suspended))
             self._announcer.withdraw()
             if self._listener:
                 try:
