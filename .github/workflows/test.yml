@@ -1,0 +1,29 @@
+name: Test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: rustup target add wasm32-wasip1
+      - run: pip install -e .[dev]
+      - run: playwright install --with-deps webkit
+      - run: python tools/build_adi.py
+      - run: python -m pytest -q -o faulthandler_timeout=60
+      - if: runner.os == 'macOS'
+        run: sh tests/sign/check_macos.sh
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release
+        working-directory: adi
