@@ -126,7 +126,7 @@ class GrandSlam:
             log.line("sign-in: Apple asks to synchronize Anisette")
             headers = self.provider.resync(sim)
             r = first(headers)
-        _check(r)
+        _check(r, "starting sign-in")
         salt, public, count, c = _get(r, "s", bytes), _get(r, "B", bytes), _get(r, "i", int), _get(r, "c", str)
         kind = r.get("sp", "s2k")
         if not 1 <= count <= MAX_ITERATIONS or kind not in ("s2k", "s2k_fo"):
@@ -139,7 +139,7 @@ class GrandSlam:
             raise _strange() from e
 
         r = self._ask(headers, {"M1": keys.proof, "c": c, "cpd": headers.cpd(), "o": "complete", "u": email}, OUR_NAME)
-        _check(r)
+        _check(r, "completing sign-in")
         if not crypto.same(_get(r, "M2", bytes), keys.server_proof):
             raise AppleError(0, "The server could not prove that it is Apple's. Nothing was signed in.")
         session = _session(email, _get(r, "spd", bytes), (keys.session, keys.premaster))
@@ -193,7 +193,7 @@ class GrandSlam:
             answer = _plist(r.body)
             if answer is None:
                 raise AppleError(r.status, "Apple did not check the code (HTTP %d). Try again." % r.status, None)
-            _check(answer)
+            _check(answer, "checking verification code")
             return
         r = self._auth(session, "POST", PHONE + "/securitycode",
                        {"phoneNumber": {"id": way.number}, "mode": way.kind, "securityCode": {"code": code}})
@@ -212,7 +212,7 @@ class GrandSlam:
         r = self._ask(h, {"app": [XCODE_APP], "c": session.c, "checksum": checksum, "cpd": h.cpd(), "o": "apptokens",
                           "u": session.adsid, "t": session.idms_token})
         try:
-            _check(r)
+            _check(r, "requesting developer access")
         except IdentityRefused:
             raise
         except AppleError as e:
@@ -281,11 +281,14 @@ def _throttle(r: Response) -> None:
         raise Throttled(int(wait) if wait.isdecimal() and len(wait) < 7 else None)
 
 
-def _check(response: dict) -> None:
+def _check(response: dict, stage: str) -> None:
     status = response.get("Status")
     code = status.get("ec", 0) if isinstance(status, dict) else 0
     if code:
-        log.line("sign-in: Apple's code %s" % code)
+        log.line("sign-in: %s: Apple's code %s" % (stage, code if type(code) is int else "unknown"))
+        if code == -332000 and not status.get("em"):
+            raise AppleError(code, "Apple refused the request while %s (-332000) without giving a reason. "
+                             "Check your account at account.apple.com in Safari before trying again." % stage)
         raise service_error(code if type(code) is int else 0, str(status.get("em") or "")[:200])
 
 

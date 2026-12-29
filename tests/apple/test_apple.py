@@ -81,6 +81,17 @@ def test_29004_new_identity_max_3(gsa, apple):
     assert gsa.provider.identities == 7
 
 
+def test_unexplained_signin_refusal_reports_stage_without_retry(gsa, apple):
+    from icestore.core import log
+
+    apple.refuse = [{"ec": -332000}]
+    with pytest.raises(AppleError, match="-332000") as error:
+        login(gsa, apple)
+    assert "account.apple.com" in error.value.text
+    assert len(apple.requests) == 1
+    assert "starting sign-in" in log.tail(1)[0]
+
+
 def test_429_stops(gsa, apple):
     apple.http = [429]
     with pytest.raises(Throttled, match="10 minutes"):
