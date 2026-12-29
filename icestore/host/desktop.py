@@ -28,6 +28,11 @@ class DesktopHost:
     def copy(self, text: str) -> bool:
         return False  # the browser can do it itself
 
+    def save(self, name: str, data: bytes) -> str:
+        store = Store(self.data_dir / "saved")
+        store.write(name, data)
+        return str(store.path(name))
+
     def adi_runner(self, store: Store) -> ProgramRunner:
         return ProgramRunner([str(dist() / ("icestore-adi.exe" if sys.platform == "win32" else "icestore-adi"))])
 

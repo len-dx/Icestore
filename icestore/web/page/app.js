@@ -2,7 +2,7 @@
 
 import { api, state } from "./state.js";
 import { showLog, startTask } from "./tasks.js";
-import { button, el, icon, row } from "./ui.js";
+import { button, el, fileButton, icon, row } from "./ui.js";
 
 const TABS = { store: "Store", apps: "My Apps", settings: "Settings" };
 const views = {};
@@ -61,10 +61,25 @@ registerView("apps", (now) => {
   ];
 });
 
+const accountRow = (a) => row(a.shown, a.current ? "New apps are signed with this one." : null,
+  a.current ? null : button("Use", async () => {
+    await api("POST", `accounts/${a.id}/select`, {});
+    await state.refresh();
+  }, "plain"),
+  button("Sign out", () => startTask(`accounts/${a.id}/remove`), "plain"));
+
 registerView("settings", (now) => [
+  el("h2", {}, "Apple ID"),
+  el("ul", { class: "rows" }, now.accounts.map(accountRow),
+    row(now.accounts.length ? "Another Apple ID" : "Not signed in", now.accounts.length ? null :
+      "Apple needs an Apple ID to sign apps. A free one is enough.", button("Sign in", () => startTask("signin"))),
+    now.accounts.length ? row("Certificate", "Share it with another sideloading tool, so that neither replaces the other's.",
+      button("Export", () => startTask("certificates/export"), "plain"),
+      fileButton("Import", (file) => startTask("certificates/import", file))) : null),
   el("h2", {}, "Anisette"),
-  el("p", { class: "soft" }, "Apple wants proof that a sign-in comes from a real machine. Icestore makes it on this device."),
+  el("p", { class: "soft" }, "Apple wants proof that a sign-in comes from a real machine."),
   el("ul", { class: "rows" },
+    row("Source", now.anisette.server || "This device", button("Change", () => startTask("anisette/source"), "plain")),
     row("Test Anisette", now.anisette.registered ? "This device is registered with Apple." :
       "Registers this device with Apple. No Apple ID is used.",
     button("Test", () => startTask("anisette/test")))),

@@ -66,6 +66,10 @@ class AShellHost:
     def copy(self, text: str) -> bool:
         return self._works(["pbcopy"], text.encode()[-MAX_COPY:].decode(errors="ignore").encode())
 
+    def save(self, name: str, data: bytes) -> str:
+        Store(Path.home() / "Documents").write(name, data)
+        return "%s in the Files app, under On My iPhone, a-Shell" % name
+
     def adi_runner(self, store: Store) -> "WasmRunner":
         return WasmRunner(self, store)
 

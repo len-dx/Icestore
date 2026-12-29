@@ -9,6 +9,12 @@ let open = null; // the task shown in the sheet
 let hidden = null; // a running task the user put away
 let shown = ""; // what the sheet was drawn from
 
+// What an error suggests to do.
+const ACTIONS = {
+  log: () => button("Show log", showLog, "plain"),
+  signin: () => button("Sign in", () => startTask("signin")),
+};
+
 const title = (text) => el("h2", { id: "sheet-title" }, text);
 
 function show(...content) {
@@ -130,7 +136,7 @@ function draw(task) {
   const failed = task.state === "failed";
   show(title(failed ? "That did not work" : "Done"),
     el("p", { class: failed ? "text failed" : "text" }, failed ? task.error.text : task.result?.text ?? ""),
-    el("div", { class: "buttons" }, failed && task.error.action === "log" ? button("Show log", showLog, "plain") : null,
+    el("div", { class: "buttons" }, failed ? ACTIONS[task.error.action]?.() : null,
       button("Close", close)));
 }
 

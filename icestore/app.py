@@ -6,19 +6,40 @@ import threading
 import time
 
 from . import __version__
+from .account import AccountPart
 from .anisette import coreadi
 from .anisette.engine import Engine
 from .anisette.midservice import MidService, https_send
-from .anisette.provider import AnisetteError, Headers, LocalProvider
+from .anisette.provider import AnisetteError, Headers, LocalProvider, Provider
+from .anisette.remote import RemoteProvider, check_address
 from .core import log
 from .core.net import Client
 from .core.store import Store
-from .core.tasks import Button, Cancelled, Question, Task, Tasks, UserError
+from .core.tasks import Button, Cancelled, Field, Question, Task, Tasks, UserError
 from .host import Host
 from .web.api import Api
 
 IDENTITY = "anisette.json"
+REMOTE_IDENTITY = "anisette-remote.json"
+SETTINGS = "settings.json"
+RESTARTABLE = ("setup", "anisette", "anisette-source", "signin", "signout", "export", "import")
 NEW_CODE_AFTER = 90  # seconds; Apple's codes change every 30 to 60
+
+
+class CurrentProvider:
+    """The Anisette provider the user has chosen at the moment."""
+
+    def __init__(self, app: "App"):
+        self._app = app
+
+    def headers(self) -> Headers:
+        return self._app.anisette.headers()
+
+    def resync(self, sim: bytes) -> Headers:
+        return self._app.anisette.resync(sim)
+
+    def new_identity(self) -> None:
+        self._app.anisette.new_identity()
 
 
 class App:
@@ -28,34 +49,92 @@ class App:
         self.client = client or Client("Icestore/" + __version__)
         self.tasks = Tasks(store)
         self.stopping = threading.Event()
-        self.anisette = LocalProvider(
-            Engine(host.adi_runner(store), store.path(coreadi.FILE_NAME), store.path("work")),
-            MidService(https_send()), lambda: store.read(IDENTITY), lambda data: store.write(IDENTITY, data))
+        saved = store.read_json(SETTINGS, {})
+        self.settings: dict = saved if isinstance(saved, dict) else {}
+        self.anisette = self._make_provider()
+        self.provider = CurrentProvider(self)
         # Kept here because the page asks several times a second.
         self._library = store.path(coreadi.FILE_NAME).is_file()
-        self._registered = self.anisette.identity.read() is not None
         self._last: tuple[float, str] | None = None
         for t in self.tasks.interrupted():
-            if t["kind"] in ("setup", "anisette"):  # nothing is lost by starting these again
+            if t["kind"] in RESTARTABLE:  # nothing is lost by starting these again
                 self.tasks.forget(t["id"])
         self.api = Api(self.tasks, self.state)
         self.api.route("POST", "anisette/setup")(lambda r: self.tasks.start("setup", {}, self.get_library).public())
         self.api.route("POST", "anisette/test")(lambda r: self.tasks.start("anisette", {}, self._test).public())
+        self.api.route("POST", "anisette/source")(
+            lambda r: self.tasks.start("anisette-source", {}, self._choose_source).public())
         self.api.route("POST", "log/copy")(lambda r: {"copied": host.copy("\n".join(log.tail()))})
         self.api.route("POST", "stop")(lambda r: self.stopping.set())
+        self.account = AccountPart(self)
         log.line("Icestore %s, %s %s, iOS %s, Python %s" % (
             __version__, host.name, host.version, ".".join(map(str, host.ios_version() or ("?",))),
             platform.python_version()))
 
     def state(self) -> dict:
-        return {"version": __version__, "anisette": {"registered": self._registered}, "setup": self.setup_state()}
+        return {"version": __version__, "setup": self.setup_state(), "accounts": self.account.state(),
+                "anisette": {"registered": self._registered, "server": self._server}}
+
+    def set(self, name: str, value) -> None:
+        self.settings = {**self.settings, name: value}
+        self.store.write_json(SETTINGS, self.settings)
+
+    @property
+    def _server(self) -> str:
+        """The Anisette server, or "" when this device makes it itself."""
+        url = self.settings.get("anisette_server")
+        return url if isinstance(url, str) else ""
+
+    def _make_provider(self) -> Provider:
+        store, service = self.store, MidService(https_send())
+        name = REMOTE_IDENTITY if self._server else IDENTITY
+
+        def load():
+            return store.read(name)
+
+        def save(data):
+            store.write(name, data)
+        if self._server:
+            provider = RemoteProvider(self._server, service, load, save)
+        else:
+            provider = LocalProvider(Engine(self.host.adi_runner(store), store.path(coreadi.FILE_NAME),
+                                            store.path("work")), service, load, save)
+        self._registered = provider.identity.read() is not None
+        return provider
+
+    def _choose_source(self, task: Task) -> dict:
+        url, why = self._server, ""
+        while True:
+            answer = task.ask(Question("Where should Anisette come from?", (why + "\n" + (
+                "This device is the safest. A server helps if this device cannot do it: it stands in for your device "
+                "towards Apple. It receives no Apple ID and no password, but you must trust whoever runs it.")).strip(), [
+                Field("from", "Source", "choice", "server" if url else "device",
+                      [("device", "This device"), ("server", "A server (V3)")]),
+                Field("url", "Server address", "text", url)],
+                [Button("ok", "Save"), Button("cancel", "Cancel", "plain")]))
+            if answer["button"] != "ok":
+                raise Cancelled
+            url = answer["url"]
+            try:
+                url = check_address(url) if answer["from"] == "server" else ""
+                break
+            except ValueError as e:
+                why = "%s." % e
+        if url != self._server:
+            self.store.remove(REMOTE_IDENTITY)  # another server cannot use it
+            self.set("anisette_server", url)
+            self.anisette = self._make_provider()
+        return {"text": "Anisette comes from %s." % (url or "this device")}
 
     def setup_state(self) -> list[dict]:
-        return [
+        library = [] if self._server else [
             {"name": "Apple's library", "text": "Proves to Apple that a sign-in comes from a real machine.",
-             "done": self._library, "button": "Download", "start": "anisette/setup"},
+             "done": self._library, "button": "Download", "start": "anisette/setup"}]
+        return library + [
             {"name": "This device", "text": "Registers it with Apple. No Apple ID is used.",
              "done": self._registered, "button": "Register", "start": "anisette/test"},
+            {"name": "Apple ID", "text": "Signs your apps. A free one is enough.",
+             "done": bool(self.account.accounts.list()), "button": "Sign in", "start": "signin"},
         ]
 
     def get_library(self, task: Task) -> dict:
@@ -77,7 +156,8 @@ class App:
         return {"text": "Apple's library is ready."}
 
     def headers(self, task: Task) -> Headers:
-        self.get_library(task)
+        if not self._server:
+            self.get_library(task)
         if not self._registered:
             task.step("register", "Registering this device with Apple")
         try:

@@ -25,6 +25,9 @@ class Host(Protocol):
 
     def copy(self, text: str) -> bool: ...
 
+    def save(self, name: str, data: bytes) -> str:
+        """Puts a file where the user finds it. Returns the place in words."""
+
     def adi_runner(self, store: Store) -> Runner: ...
 
     def ios_version(self) -> tuple[int, ...] | None: ...

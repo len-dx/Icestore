@@ -26,7 +26,7 @@ def browser():
 class Rig:
     def __init__(self, store, browser):
         self.tasks = Tasks(store)
-        self.more = {"version": "1.2.3", "anisette": {"registered": False}, "setup": [
+        self.more = {"version": "1.2.3", "accounts": [], "anisette": {"registered": False, "server": ""}, "setup": [
             {"name": "Apple's library", "text": "Needed for signing in.", "done": False, "button": "Download",
              "start": "anisette/setup"}]}
         self.work = lambda t: {"text": "All good"}

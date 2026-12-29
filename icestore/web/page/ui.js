@@ -56,8 +56,20 @@ export function button(label, work, style = "main") {
   return node;
 }
 
+// A button that lets the user choose a file and hands it to `work`.
+export function fileButton(label, work, style = "plain") {
+  const input = el("input", { type: "file", hidden: true, "aria-label": label });
+  const node = button(label, () => new Promise((done, failed) => {
+    input.value = "";
+    input.onchange = () => work(input.files[0]).then(done, failed);
+    input.oncancel = () => done();
+    input.click();
+  }), style);
+  return el("span", {}, node, input);
+}
+
 // One line of a list: a name, an explanation, and what can be done.
 export function row(name, text, ...actions) {
   return el("li", {}, el("div", { class: "what" }, el("div", { class: "name" }, name),
-    text ? el("p", { class: "soft" }, text) : null), actions);
+    text ? el("p", { class: "soft" }, text) : null), actions.filter(Boolean));
 }
