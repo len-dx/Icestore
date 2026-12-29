@@ -51,6 +51,8 @@ function draw(now) {
 registerView("apps", appsView);
 
 const accountRow = (a) => row(a.shown, a.current ? "New apps are signed with this one." : null,
+  a.current && state.now.setup.some((s) => s.start === "team")
+    ? button("Check team", () => startTask("team")) : null,
   a.current ? null : button("Use", async () => {
     await api("POST", `accounts/${a.id}/select`, {});
     await state.refresh();

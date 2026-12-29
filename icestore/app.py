@@ -28,7 +28,7 @@ from .web.api import Api
 IDENTITY = "anisette.json"
 REMOTE_IDENTITY = "anisette-remote.json"
 SETTINGS = "settings.json"
-RESTARTABLE = ("setup", "anisette", "anisette-source", "signin", "signout", "export", "import",
+RESTARTABLE = ("setup", "anisette", "anisette-source", "signin", "team", "signout", "export", "import",
                "vpn", "pair", "pairing-import", "pairing-export", "check", "remove", "clean", "source",
                "jit", "guests", "transfer-out", "transfer-in", "give-pairing", "give-certificate")
 NEW_CODE_AFTER = 90  # seconds; Apple's codes change every 30 to 60
@@ -149,14 +149,19 @@ class App:
         return {"text": "Anisette comes from %s." % (url or "this device")}
 
     def setup_state(self) -> list[dict]:
+        account = self.account.accounts.current()
+        pending = account is not None and not account.team_id
         library = [] if self._server else [
             {"id": "library", "name": "Apple's library", "text": "Proves to Apple that a sign-in comes from a real machine.",
              "done": self._library, "button": "Download", "start": "anisette/setup"}]
         return library + [
             {"id": "register", "name": "This device", "text": "Registers it with Apple. No Apple ID is used.",
              "done": self._registered, "button": "Register", "start": "anisette/test"},
-            {"id": "signin", "name": "Apple ID", "text": "Signs your apps. A free one is enough.",
-             "done": bool(self.account.accounts.list()), "button": "Sign in", "start": "signin"},
+            {"id": "signin", "name": "Apple ID",
+             "text": "Signed in. Check your developer team to finish setup." if pending else
+                     "Signs your apps. A free one is enough.",
+             "done": bool(account and account.team_id), "button": "Check team" if pending else "Sign in",
+             "start": "team" if pending else "signin"},
         ] + self.device.setup_state()
 
     def get_library(self, task: Task) -> dict:

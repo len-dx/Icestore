@@ -7,6 +7,7 @@ from .apple.accounts import Account, Accounts
 from .apple.errors import AppleError, WrongCode, WrongPassword
 from .apple.gsa import GrandSlam, NeedsCode, Session, Way
 from .apple.portal import Portal, Team
+from .core import log
 from .core.tasks import Button, Cancelled, Field, Question, Task, UserError
 from .web.api import Request
 
@@ -28,6 +29,7 @@ class AccountPart:
         self.accounts = Accounts(app.store, self.gsa)
         route, start = app.api.route, app.tasks.start
         route("POST", "signin")(lambda r: start("signin", {}, self._sign_in_task).public())
+        route("POST", "team")(lambda r: start("team", {}, self._check_team).public())
         route("POST", "accounts/{id}/select")(lambda r: self.accounts.select(r.params["id"]))
         route("POST", "accounts/{id}/remove")(lambda r: start("signout", {}, self._remove(r), alone=False).public())
         route("POST", "certificates/export")(lambda r: start("export", {}, self._export).public())
@@ -48,10 +50,16 @@ class AccountPart:
 
     def team(self, portal: Portal, task: Task) -> Team:
         account = self.accounts.get(portal.account_id)
-        teams = [t for t in portal.teams() if t.id]
+        try:
+            teams = portal.teams()
+        except AppleError as e:
+            log.line("team: %s, code %d" % (type(e).__name__, e.code))
+            raise
         if not teams:
-            raise UserError("Apple lists no developer team for this Apple ID. Open developer.apple.com, sign in there "
-                            "once and accept the agreement, then try again.")
+            log.line("team: no developer team")
+            raise UserError("Signed in, but Apple lists no developer team for this Apple ID. Open "
+                            "developer.apple.com/account in Safari, review any pending agreement, "
+                            "then return to Icestore and tap Check team.")
         team = next((t for t in teams if t.id == account.team_id), None)
         if not team:
             team = teams[0]
@@ -68,7 +76,12 @@ class AccountPart:
     # signing in
 
     def _sign_in_task(self, task: Task) -> dict:
-        account = self.sign_in(task)
+        return self._check_team(task, self.sign_in(task))
+
+    def _check_team(self, task: Task, account: Account | None = None) -> dict:
+        account = account or self.accounts.current()
+        if not account:
+            raise UserError("Sign in first.", "signin")
         task.step("team", "Asking Apple for your team")
         team = self.team(self.portal(task, account.id), task)
         return {"text": "Signed in as %s.\nTeam: %s%s" % (account.shown, team.name, ", free" if team.free else "")}

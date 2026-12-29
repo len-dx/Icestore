@@ -3,6 +3,7 @@
 Other apps can reach this port too, so every request needs a random key in its path, the right
 Host (against DNS rebinding) and, when it changes something, the right Origin."""
 
+import errno
 import hmac
 import json
 import secrets
@@ -132,6 +133,8 @@ class _Http(ThreadingHTTPServer):
 
     def handle_error(self, request, address):
         e = sys.exception()
+        if isinstance(e, OSError) and e.errno == errno.ENOTCONN:
+            return  # iOS disconnected a page socket during suspension
         if not isinstance(e, (ConnectionError, TimeoutError)):  # the page was closed or reloaded
             log.line("server: %s" % traceback.format_exc())
 

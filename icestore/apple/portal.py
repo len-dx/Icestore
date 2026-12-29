@@ -68,7 +68,13 @@ class Portal:
         self._lock = threading.Lock()
 
     def teams(self) -> list[Team]:
-        return [Team(_s(t, "teamId"), _s(t, "name"), _is_free(t)) for t in self._list("listTeams", None, "teams")]
+        rows = self._call("listTeams", None, {}, read=True).get("teams")
+        teams = [Team(_s(t, "teamId"), _s(t, "name"), _is_free(t))
+                 for t in rows if isinstance(t, dict) and _s(t, "teamId")] if isinstance(rows, list) else []
+        if not teams and rows != []:
+            log.line("team: invalid list")
+            raise PortalError(0, "Apple returned an unrecognized team list. Try Check team again later.")
+        return teams
 
     def devices(self, team: str) -> list[str]:
         """The UDIDs."""

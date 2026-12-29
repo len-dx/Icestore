@@ -84,6 +84,26 @@ def test_first_sign_in_shows_notice_once(rig, tmp_path):
     assert "me@example.com" not in json.dumps(rig.app.state())
 
 
+def test_missing_team_can_be_checked_again_without_signin(rig, monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(rig.apple, "p_listTeams", lambda q: {"teams": []})
+        rig.sign_in()
+    assert "no developer team" in rig.task.error["text"]
+    assert "team: no developer team" in "\n".join(log.tail(5))
+    setup = rig.app.setup_state()[2]
+    assert not setup["done"] and setup["button"] == "Check team"
+    rig.start(setup["start"])
+    assert rig.task.wait(5) and rig.task.state == "done"
+    assert rig.app.setup_state()[2]["done"] and len(rig.apple.named("init")) == 1
+
+
+def test_invalid_team_reply_is_not_an_empty_list(rig, monkeypatch):
+    monkeypatch.setattr(rig.apple, "p_listTeams", lambda q: {})
+    rig.sign_in()
+    assert "unrecognized team list" in rig.task.error["text"]
+    assert "team: invalid list" in "\n".join(log.tail(5))
+
+
 def test_wrong_password_is_asked_again_with_email_kept(rig):
     rig.start("signin").answer("Before").answer("Apple ID", email="me@example.com", password="nope")
     q = rig.asked("Apple ID")

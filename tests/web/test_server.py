@@ -1,3 +1,4 @@
+import errno
 import http.client
 import json
 import socket
@@ -198,6 +199,17 @@ def test_file_name_is_encoded(rig):
     r, data = rig.ask("GET", "api/f")
     assert data == b"data" and r.headers["X"] is None
     assert r.headers["Content-Disposition"] == "attachment; filename*=UTF-8''a%22%0D%0AX%3A%201%20%C3%A9.p12"
+
+
+def test_disconnected_socket_after_resume_is_quiet(rig, monkeypatch):
+    lines = []
+    monkeypatch.setattr(log, "line", lines.append)
+    for code in (errno.ENOTCONN, errno.EIO):
+        try:
+            raise OSError(code, "socket")
+        except OSError:
+            rig.server._http.handle_error(None, None)
+    assert len(lines) == 1 and "OSError" in lines[0]
 
 
 def test_lost_port_is_opened_again(rig):
