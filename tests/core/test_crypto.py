@@ -1,8 +1,13 @@
+import random
+import shutil
+import subprocess
+
 import pytest
 
-from icestore.core import crypto
+from icestore.core import crypto, crypto_library, crypto_native, p12
 
 h = bytes.fromhex
+pytestmark = pytest.mark.usefixtures("backend")
 
 
 def test_hkdf_sha512():
@@ -77,3 +82,91 @@ def test_rsa():
     serialization.load_der_public_key(key.spki()).verify(signature, b"data", padding.PKCS1v15(), hashes.SHA256())
     with pytest.raises(crypto.CryptoError):
         crypto.rsa_load(b"junk")
+
+
+def test_backends_agree(backend):
+    if backend != "native":
+        return
+    a, b, r = crypto_library, crypto_native, random.Random(1)
+    for size in (0, 1, 15, 16, 1000, 70_000):
+        data, key, nonce, aad = r.randbytes(size), r.randbytes(32), r.randbytes(12), r.randbytes(size % 40)
+        for x, y in ((a, b), (b, a)):
+            assert y.chacha_open(key, nonce, x.chacha_seal(key, nonce, data, aad), aad) == data
+            public = x.ed25519_public(key)
+            assert public == y.ed25519_public(key) and y.ed25519_valid(public, x.ed25519_sign(key, data), data)
+            (p, q), (s, t) = x.x25519_pair(), y.x25519_pair()
+            assert x.x25519_shared(p, t) == y.x25519_shared(s, q)
+        for n in (16, 32):
+            whole = data[:size // 16 * 16]
+            sealed = a.aes_cbc_encrypt(key[:n], key[:16], whole)
+            assert sealed == b.aes_cbc_encrypt(key[:n], key[:16], whole)
+            assert a.aes_cbc_decrypt(key[:n], key[:16], sealed) == b.aes_cbc_decrypt(key[:n], key[:16], sealed) == whole
+        assert a.hkdf_sha512(data, aad, nonce, size % 300 + 1) == b.hkdf_sha512(data, aad, nonce, size % 300 + 1)
+    for x, y in ((a, b), (b, a)):
+        key = x.rsa_new()
+        other = y.rsa_load(key.der())
+        assert (key.spki(), key.public_pkcs1()) == (other.spki(), other.public_pkcs1())
+        assert key.sign_sha256(b"data") == other.sign_sha256(b"data")
+
+
+def test_bad_lengths_are_errors_and_not_the_end_of_the_program(backend):
+    c, r = crypto, random.Random(2)
+    for _ in range(200):
+        key, nonce, data = (r.randbytes(r.choice((0, 1, 8, 11, 31, 33, 40))) for _ in range(3))
+        for work in (lambda: c.aes_gcm_open(key, nonce, data), lambda: c.chacha_open(key, nonce, data),
+                     lambda: c.chacha_seal(key, nonce, data), lambda: c.aes_cbc_decrypt(key, nonce, data),
+                     lambda: c.aes_cbc_encrypt(key, nonce, data), lambda: c.ed25519_sign(key, data),
+                     lambda: c.x25519_shared(key, data), lambda: c.rsa_load(data)):
+            with pytest.raises(ValueError):
+                work()
+    if backend == "native":
+        for op in range(20):
+            for n in range(6):
+                try:
+                    crypto_native._call(op, *[bytes(r.randbytes(r.randrange(50))) for _ in range(n)])
+                except ValueError:
+                    pass
+
+
+def certificate():
+    from tests.sign.build import make_identity
+    who = make_identity()
+    return who.key, who.cert_der
+
+
+def test_p12_refuses_what_does_not_fit(backend):
+    key, cert = certificate()
+    data = p12.write(key, cert, "secret", "n")
+    for bad in ("", "Secret"):
+        with pytest.raises(p12.P12Error, match="password"):
+            p12.read(data, bad)
+    for at in range(0, len(data), 97):  # damage is told, or it was at a place that does not count
+        try:
+            assert p12.read(data[:at] + bytes([data[at] ^ 0x55]) + data[at + 1:], "secret")[1] == cert
+        except p12.P12Error:
+            pass
+
+
+OLD = ("-legacy", "-keypbe", "PBE-SHA1-3DES", "-macalg", "sha1")
+
+
+@pytest.mark.skipif(not shutil.which("openssl"), reason="no openssl")
+@pytest.mark.parametrize("password", ["secret", "p\u00e4ss", ""])
+@pytest.mark.parametrize("how", [(), ("-macalg", "sha512", "-keypbe", "AES-128-CBC", "-iter", "5000"),
+                                 (*OLD, "-certpbe", "PBE-SHA1-RC2-40"), (*OLD, "-certpbe", "PBE-SHA1-RC2-128"),
+                                 (*OLD, "-certpbe", "PBE-SHA1-3DES"), (*OLD, "-certpbe", "NONE")])
+def test_p12_of_others(backend, how, password, tmp_path):
+    key, cert = certificate()
+    (tmp_path / "k").write_bytes(key.der())
+    (tmp_path / "c").write_bytes(cert)
+    (tmp_path / "w").write_bytes(password.encode() + b"\n")
+
+    def run(*args):
+        return subprocess.run(["openssl", *args], cwd=tmp_path, capture_output=True)
+    run("pkey", "-inform", "DER", "-in", "k", "-out", "k.pem")
+    run("x509", "-inform", "DER", "-in", "c", "-out", "c.pem")
+    made = run("pkcs12", "-export", "-inkey", "k.pem", "-in", "c.pem", "-out", "p", "-passout", "file:w", *how)
+    if made.returncode:
+        pytest.skip("this openssl cannot do that: %s" % made.stderr[-200:])
+    found, its = p12.read((tmp_path / "p").read_bytes(), password)
+    assert found.spki() == key.spki() and its == cert

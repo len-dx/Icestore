@@ -1,0 +1,22 @@
+[package]
+name = "icecrypto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib", "staticlib"]
+
+[dependencies]
+aes = "0.9"
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+cbc = { version = "0.2", features = ["alloc"] }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
+des = "0.9"
+rc2 = "0.9"
+ed25519-dalek = "3"
+x25519-dalek = { version = "3", features = ["static_secrets"] }
+rsa = { version = "0.10", features = ["pkcs1v15"] }
+sha2 = "0.11"
+getrandom = { version = "0.4", features = ["sys_rng"] }

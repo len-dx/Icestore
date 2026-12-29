@@ -1,4 +1,4 @@
-"""Builds icestore-adi for this computer and as WebAssembly into dist/."""
+"""Builds icestore-adi for this computer and as WebAssembly into dist/, and icecrypto for the tests."""
 
 import hashlib
 import os
@@ -11,10 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 ADI = ROOT / "adi"
 DIST = ROOT / "dist"
 WASM = "wasm32-wasip1"
+CRYPTO = "icecrypto"
 
 
-def build(target=None):
-    command = ["cargo", "build", "--release", "--locked", "-p", "icestore-adi"]
+def build(target=None, package="icestore-adi"):
+    command = ["cargo", "build", "--release", "--locked", "-p", package]
     if target:
         command += ["--target", target]
     # Paths of this computer must not end up in the file.
@@ -30,7 +31,9 @@ def build(target=None):
         env["RUSTC_BOOTSTRAP"] = "1"
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
     subprocess.run(command, cwd=ADI, check=True, env=env)
-    name = "icestore-adi" + (".wasm" if target else ".exe" if sys.platform == "win32" else "")
+    name = package + (".wasm" if target else ".exe" if sys.platform == "win32" else "")
+    if package == CRYPTO:
+        name = {"win32": "%s.dll", "darwin": "lib%s.dylib"}.get(sys.platform, "lib%s.so") % package
     built = ADI / "target" / (target or "") / "release" / name
     DIST.mkdir(exist_ok=True)
     shutil.copyfile(built, DIST / name)
@@ -42,3 +45,4 @@ def build(target=None):
 if __name__ == "__main__":
     build()
     build(WASM)
+    build(package=CRYPTO)

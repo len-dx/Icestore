@@ -35,7 +35,9 @@ def make_identity():
                     .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
                     .not_valid_after(now + datetime.timedelta(days=300)).sign(ca, hashes.SHA256())
                     .public_bytes(serialization.Encoding.DER))
-        _identity = SigningIdentity(crypto.RsaKey(key), cert("Apple Development: Jos\u00e9 (X)", key.public_key(), "Test CA"),
+        ours = crypto.rsa_load(key.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
+                                                 serialization.NoEncryption()))
+        _identity = SigningIdentity(ours, cert("Apple Development: Jos\u00e9 (X)", key.public_key(), "Test CA"),
                                     [cert("Test CA", ca.public_key(), "Test CA")], TEAM, "1", "M")
     return _identity
 

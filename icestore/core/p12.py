@@ -5,16 +5,13 @@ import hashlib
 import hmac
 import os
 
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives.serialization import pkcs12
-
 from . import crypto
 from .der import ctx, integer, null, octets, oid, seq, set_of, wrap
+from .p12read import FOR_MAC, derive
 
 ROUNDS = 2048
+WRONG = "The password is wrong, or this is not a certificate file (.p12)."
 DATA = "1.2.840.113549.1.7.1"
-MAC_KEY = 3
 
 
 class P12Error(ValueError):
@@ -37,7 +34,8 @@ def write(key: crypto.RsaKey, cert: bytes, password: str, name: str) -> bytes:
     key_bag = seq(oid("1.2.840.113549.1.12.10.1.2"), ctx(0, seq(how, octets(sealed))), attributes)
     content = seq(_data(seq(cert_bag)), _data(seq(key_bag)))
     salt = os.urandom(16)
-    mac = hmac.new(_derive(password, salt), content, "sha256").digest()
+    mac_key = derive("sha256", password.encode("utf-16-be") + b"\0\0", salt, ROUNDS, FOR_MAC, 32)
+    mac = hmac.digest(mac_key, content, "sha256")
     return seq(integer(3), _data(content), seq(
         seq(seq(oid("2.16.840.1.101.3.4.2.1"), null()), octets(mac)), octets(salt), integer(ROUNDS)))
 
@@ -45,25 +43,12 @@ def write(key: crypto.RsaKey, cert: bytes, password: str, name: str) -> bytes:
 def read(data: bytes, password: str) -> tuple[crypto.RsaKey, bytes]:
     """The key and its certificate."""
     try:
-        key, cert, _ = pkcs12.load_key_and_certificates(data, password.encode())
-        if key is None and not password:
-            key, cert, _ = pkcs12.load_key_and_certificates(data, None)
-    except (ValueError, TypeError) as e:
-        raise P12Error("The password is wrong, or this is not a certificate file (.p12).") from e
-    if not isinstance(key, rsa.RSAPrivateKey) or cert is None:
-        raise P12Error("This file holds no certificate with its RSA key.")
-    return crypto.RsaKey(key), cert.public_bytes(serialization.Encoding.DER)
+        return crypto.read_p12(data, password)
+    except crypto.NoKey as e:
+        raise P12Error("This file holds no certificate with its RSA key.") from e
+    except ValueError as e:
+        raise P12Error(WRONG) from e
 
 
 def _data(content: bytes) -> bytes:
     return seq(oid(DATA), ctx(0, octets(content)))
-
-
-def _derive(password: str, salt: bytes) -> bytes:
-    """RFC 7292 appendix B, for one SHA-256 output: the key of the MAC."""
-    def filled(b: bytes) -> bytes:
-        return (b * (64 // len(b) + 1))[:-(-len(b) // 64) * 64] if len(b) < 64 else (b * 2)[:-(-len(b) // 64) * 64]
-    digest = bytes([MAC_KEY]) * 64 + filled(salt) + filled(password.encode("utf-16-be") + b"\0\0")
-    for _ in range(ROUNDS):
-        digest = hashlib.sha256(digest).digest()
-    return digest

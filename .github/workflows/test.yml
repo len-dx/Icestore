@@ -19,6 +19,9 @@ jobs:
       - run: playwright install --with-deps webkit
       - run: python tools/build_adi.py
       - run: python -m pytest -q -o faulthandler_timeout=60
+      - run: python -m pytest -q -o faulthandler_timeout=60
+        env:
+          ICESTORE_CRYPTO: native
       - if: runner.os == 'macOS'
         run: sh tests/sign/check_macos.sh
   rust:
