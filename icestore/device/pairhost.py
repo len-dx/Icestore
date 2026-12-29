@@ -3,6 +3,7 @@
 For iOS, Icestore is a computer that can be paired with. The device connects, asks for pairing, and the user types
 the code Icestore shows into Settings."""
 
+import json
 import os
 import random
 import secrets
@@ -15,8 +16,8 @@ from typing import Callable, Literal
 from icestore.core import crypto, log, srp
 from icestore.core.store import Store
 
-from . import mdns, opack, tlv8
-from .announce import Announcer, withdraw_leftover
+from . import mdns, netinfo, opack, tlv8
+from .announce import Announcer, err_text, withdraw_leftover
 from .netinfo import Interface
 from .record import MODEL, PROTOCOL, HostIdentity, PairingRecord, Peer
 from .rppairing import BadFrame, Channel, dig
@@ -61,11 +62,16 @@ class Pairing:
         if not wifi:
             return self._fail("Pairing needs Wi-Fi. Join a Wi-Fi network and try again.")
         withdraw_leftover(self.store, wifi)
-        self._listen()
         if not self._announcer.open(wifi):
-            self._listener.close()
             return self._fail("Pairing does not work in this Wi-Fi network. Try another one.")
-        log.line("pairing: waiting for Settings on port %d" % self.port)
+        try:
+            self._listen()
+        except OSError as e:
+            log.line("pairing: cannot listen: %s" % err_text(e))
+            self._announcer.withdraw()
+            return self._fail("Pairing could not start: no port is free.")
+        log.line("pairing: waiting for Settings on port %d through %s; A %s, TTL %d s" % (
+            self.port, ", ".join(self._announcer.way_names), netinfo.shown(wifi.ipv4), TTL))
         self._set("announcing")
         self._thread.start()
 
@@ -103,7 +109,7 @@ class Pairing:
 
     def _listen(self) -> None:
         wanted = [self.port] if self.port else []
-        for port in wanted + [random.randint(49200, 61199) for _ in range(20)]:
+        for port in wanted + [random.randint(49200, 61199) for _ in range(30)]:
             for family, address in ((socket.AF_INET6, "::"), (socket.AF_INET, "0.0.0.0")):
                 s = None
                 try:
@@ -131,7 +137,7 @@ class Pairing:
                 now = self.clock()
                 if now - seen > SUSPENDED:
                     log.line("pairing: iOS stopped Icestore for %d seconds" % (now - seen))
-                    lost = True
+                    lost, check = True, now
                 if (lost or now >= check) and self.state in ("announcing", "wrong_code"):
                     check = now + 5
                     if self._renew(lost):
@@ -144,22 +150,37 @@ class Pairing:
                 lost = not self._accept() or lost
         finally:
             self._announcer.withdraw()
-            self._listener.close()
+            if self._listener:
+                try:
+                    self._listener.close()
+                except OSError:
+                    pass
+
+    @staticmethod
+    def _net_key(wifi: Interface | None) -> tuple | None:
+        return (wifi.ipv4, wifi.broadcast, wifi.ipv6, wifi.ifindex) if wifi else None
 
     def _renew(self, lost: bool) -> bool:
         """New sockets after a stop, or when the Wi-Fi network changed. Whether that was done."""
         wifi = self.network()
-        if not wifi or not lost and wifi == self._announcer.wifi:
+        moved = self._net_key(wifi) != self._net_key(self._announcer.wifi)
+        if not wifi or not (lost or moved):
             return False
         try:
+            if not self._announcer.replace(wifi, goodbye=moved):
+                return False
             if lost:
-                self._listener.close()
+                if self._listener:
+                    try:
+                        self._listener.close()
+                    except OSError:
+                        pass
                 self._listen()
-            elif self._announcer.wifi is not None:
-                self._announcer.withdraw()
-            return self._announcer.open(wifi)
-        except OSError as e:
-            log.line("pairing: no new sockets: %s" % e)
+            log.line("pairing: %s, announcing on %s, port %d" % (
+                "Wi-Fi changed" if moved else "sockets opened again", netinfo.shown(wifi.ipv4), self.port))
+            return True
+        except (OSError, ValueError) as e:
+            log.line("pairing: no new sockets: %s" % (err_text(e) if isinstance(e, OSError) else e))
             return False
 
     def _accept(self) -> bool:
@@ -207,6 +228,11 @@ class Pairing:
                 log.line("pairing: %s" % e)
                 if self._session is sock and self.state in ("connected", "code"):
                     self._set("announcing")
+        except Exception as e:
+            if not self._ended.is_set():
+                log.line("pairing: unexpected error: %s: %s" % (type(e).__name__, e))
+                if self._session is sock and self.state in ("connected", "code"):
+                    self._set("announcing")
         else:
             if not self._ended.is_set():
                 self.record = PairingRecord(self.identity, peer)
@@ -219,6 +245,8 @@ class Pairing:
         hello = dig(c.receive_plain(), "request", "_0", "handshake", "_0")
         if hello is None:
             raise BadFrame("no greeting")
+        log.line("pairing: handshake wire %s options %s" % (
+            hello.get("wireProtocolVersion"), json.dumps(hello.get("hostOptions"))))
         if dig(hello, "hostOptions", "attemptPairVerify") is True:
             raise BadFrame("the device believes that it is paired already")
         c.send_plain({"response": {"forRequestIdentifier": 0, "_1": {"handshake": {"_0": {
@@ -243,8 +271,12 @@ class Pairing:
 
         key = crypto.hkdf_sha512(keys.session, b"Pair-Setup-Encrypt-Salt", b"Pair-Setup-Encrypt-Info")
         m5 = self._step(c, 5, tlv8.SEALED)
+        try:
+            plain = crypto.chacha_open(key, b"\0\0\0\0PS-Msg05", m5[tlv8.SEALED])
+        except ValueError:
+            raise BadFrame("cannot decrypt M5")
         # The device also signs this. Knowing the code already proved more than that signature would.
-        peer = _peer(tlv8.decode(crypto.chacha_open(key, b"\0\0\0\0PS-Msg05", m5[tlv8.SEALED])))
+        peer = _peer(tlv8.decode(plain))
         me, public = self.identity.identifier.encode(), self.identity.public
         signed = crypto.hkdf_sha512(keys.session, b"Pair-Setup-Accessory-Sign-Salt", b"Pair-Setup-Accessory-Sign-Info")
         about = opack.encode({
@@ -256,6 +288,7 @@ class Pairing:
             (tlv8.SIGNATURE, crypto.ed25519_sign(self.identity.seed, signed + me + public)), (tlv8.INFO, about)])
         c.send_pairing(KIND, [(tlv8.SEALED, crypto.chacha_seal(key, b"\0\0\0\0PS-Msg06", answer)),
                               (tlv8.STATE, b"\6")])
+        log.line("pairing: M6 sent: paired")
         return peer
 
     def _new_code(self) -> str:
@@ -274,6 +307,7 @@ class Pairing:
             raise BadFrame("the device refused step %d: %s" % (state, got[tlv8.ERROR].hex()))
         if got.get(tlv8.STATE) != bytes((state,)) or not got.keys() >= set(needed):
             raise BadFrame("step %d is missing" % state)
+        log.line("pairing: M%d received" % state)
         return got
 
 

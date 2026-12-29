@@ -38,3 +38,25 @@ def test_line_break_missing():
 def test_nonsense():
     assert netinfo.parse("") == [] and netinfo.parse("inet 1.2.3.4\nx\n\n") == []
     assert netinfo.parse("en0: flags=1<UP>\n inet abc netmask\n inet 1.2.3.4 netmask 0xzz\n")[0].ipv4 == "1.2.3.4"
+
+
+def test_direct_broadcast_and_route_preference(monkeypatch):
+    parsed = netinfo.parse(
+        "en0: flags=8863<UP,BROADCAST>\n\tinet 192.168.1.10 netmask 0xffffff00 broadcast 192.168.1.250\n"
+        "en2: flags=8863<UP,BROADCAST>\n\tinet 10.0.0.5 netmask 0xffffff00\n"
+    )
+    monkeypatch.setattr(netinfo.socket, "if_nametoindex", lambda name: (_ for _ in ()).throw(OSError("no index")))
+    w = netinfo.wifi(parsed, route="10.0.0.5")
+    assert w.name == "en2" and w.ifindex == 0
+    assert parsed[0].broadcast == "192.168.1.250"
+    assert netinfo.wifi([], route="10.7.0.2") is None
+    assert netinfo.wifi([], route="192.168.1.42").ipv4 == "192.168.1.42"
+
+
+def test_shown_redaction():
+    assert netinfo.shown("192.168.1.55") == "192.168.1.55"
+    assert netinfo.shown("10.0.0.1") == "10.0.0.1"
+    assert netinfo.shown("172.16.4.5") == "172.16.4.5"
+    assert netinfo.shown("203.0.113.9") == "203.0.…"
+    assert netinfo.shown("::1") == "::1"
+    assert netinfo.shown("fe80::1c2d:3e4f:5a6b:7c8d%en0") == "fe80::…"

@@ -208,3 +208,43 @@ def test_announces_through_every_path(monkeypatch):
     assert all(sock.fileno() != -1 for _, sock, _ in ways)
     for _, sock, _ in ways:
         sock.close()
+
+
+def test_uni6_skipped_without_ifindex(monkeypatch):
+    wifi = Interface("en0", True, "127.0.0.1", "255.255.255.255", "fe80::1")
+    monkeypatch.setattr(socket, "if_nametoindex", lambda name: (_ for _ in ()).throw(OSError("nope")))
+    ways = announce._ways(wifi)
+    assert sorted(name for name, _, _ in ways) == ["bc-subnet", "bound-wifi", "uni-wifi"]
+    for _, sock, _ in ways:
+        sock.close()
+
+
+def test_listen_failure_fails_cleanly(tmp_path, bonjour, monkeypatch):
+    states = []
+    p = Pairing(Store(tmp_path), lambda: WIFI, states.append)
+    monkeypatch.setattr(p, "_listen", lambda: (_ for _ in ()).throw(OSError(48, "Address already in use")))
+    p.start()
+    assert p.wait(1) and p.state == "failed" and "no port is free" in p.reason
+    assert p._announcer._ways == []
+
+
+def test_renew_detects_network_tuple_change(make):
+    w1 = Interface("en0", True, "127.0.0.1", "255.255.255.0", "", False, "127.0.0.255", 1)
+    w2 = Interface("en0", True, "127.0.0.1", "255.255.255.0", "", False, "127.0.0.127", 1)
+    p = make(wifi=lambda: w1)
+    p.network = lambda: w2
+    assert p._renew(False)
+    assert p._announcer.wifi is w2
+
+
+def test_unexpected_exception_in_talk_resets_to_announcing(make, monkeypatch):
+    p = make()
+    monkeypatch.setattr(p, "_pair", lambda c: (_ for _ in ()).throw(RuntimeError("boom")))
+    with socket.create_connection(("127.0.0.1", p.port), 5) as s:
+        s.settimeout(2)
+        try:
+            s.recv(10)
+        except OSError:
+            pass
+    until(lambda: p.state == "announcing")
+    assert p.code == ""

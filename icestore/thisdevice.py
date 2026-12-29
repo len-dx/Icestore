@@ -1,5 +1,6 @@
 """The device Icestore runs on: its loopback VPN, the pairing with it, and sessions, as the page uses them."""
 
+import time
 from typing import TYPE_CHECKING, Callable
 from urllib.parse import urlencode
 
@@ -28,6 +29,9 @@ TEXTS = {"announcing": "Open %s, and tap Pair with Icestore. The code appears he
          "wrong_code": "That was not the code. Tap Pair with Icestore in Settings again; a new code comes",
          "paired": "Paired. Checking the connection",
          "failed": "Pairing did not work. Start it again"}
+LOCAL_NETWORK_WAIT = 20
+WAIT_FOR_DEVICE = 10 * 60
+LOCAL_NETWORK = "a-Shell may not use the local network: turn it on in Settings › Privacy & Security › Local Network."
 FORGOTTEN = "The device does not know Icestore any more. Pair again in Icestore's settings."
 
 
@@ -129,7 +133,7 @@ class DevicePart:
                 self.about["ios"] or "?", len(session.services))}
 
     def _network(self) -> netinfo.Interface | None:
-        return netinfo.wifi(netinfo.parse(self.app.host.interfaces()))
+        return netinfo.wifi(netinfo.parse(self.app.host.interfaces()), netinfo.route_address())
 
     def _pair(self, task: Task) -> dict:
         self.pair(task)
@@ -146,6 +150,7 @@ class DevicePart:
             # a-Shell cannot post notifications, but still needs to run behind Settings.
             host.keep_running(True)
             shown = None
+            started = time.monotonic()
             while not p.wait(0.2):
                 now = p.state, p.code
                 if now != shown:
@@ -154,6 +159,12 @@ class DevicePart:
                         p.state, TEXTS["announcing"])
                     task.step("pair", text)
                     host.notify("Pair with Icestore", text + ".")
+                waited = time.monotonic() - started
+                if waited > LOCAL_NETWORK_WAIT and p.state == "announcing" and not p._announcer.sent:
+                    log.line("pairing: nothing could be sent (%s): no Local Network access" % p._announcer.last_error)
+                    raise UserError(LOCAL_NETWORK, "log")
+                if waited > WAIT_FOR_DEVICE and p.state in ("announcing", "wrong_code"):
+                    raise UserError("Settings did not connect within 10 minutes.", "log")
                 task.check()
             if not p.record:
                 raise UserError(p.reason, "log")

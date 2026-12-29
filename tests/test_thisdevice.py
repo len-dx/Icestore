@@ -128,6 +128,13 @@ def test_no_wifi(app, monkeypatch):
     assert t.wait(10) and "Wi-Fi" in t.error["text"]
 
 
+def test_local_network_refused_message(app, monkeypatch):
+    monkeypatch.setattr("icestore.thisdevice.LOCAL_NETWORK_WAIT", 0)
+    monkeypatch.setattr("icestore.device.announce.Announcer.send", lambda self, ttl: None)
+    t = start(app, "pair")
+    assert t.wait(10) and "Local Network" in t.error["text"]
+
+
 def test_ios_26_needs_a_file(tmp_path):
     host = Host(tmp_path)
     host.ios = (26, 4)

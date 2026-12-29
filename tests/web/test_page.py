@@ -232,6 +232,26 @@ def test_pip_requested_before_play_in_same_tap(pairing):
     assert box[0] != "none" and box[1] == "visible" and pairing.problems == []
 
 
+def test_pip_video_attributes_and_keep_playing(pairing):
+    p = pairing.page
+    attrs = p.evaluate("""() => {
+      const v = document.querySelector('video');
+      return [v.muted, v.hasAttribute('playsinline'), v.hasAttribute('webkit-playsinline'),
+              v.hasAttribute('autopictureinpicture')];
+    }""")
+    assert attrs == [True, True, True, True]
+    p.get_by_role("button", name="Pair", exact=True).click()
+    expect(p.get_by_role("heading", name="Open Settings")).to_be_visible()
+    p.evaluate("""() => {
+      const v = document.querySelector('video');
+      Object.defineProperty(v, 'paused', { get: () => true, configurable: true });
+      v.dispatchEvent(new Event('pause'));
+    }""")
+    p.wait_for_timeout(150)
+    assert p.evaluate("calls.filter(c => c[0] === 'play').length") >= 2
+    pairing.tasks.active()[0].cancel()
+
+
 def test_reopen_picture_with_active_code(pairing):
     p = pairing.page
     pairing.more["device"]["pairing"] = {"state": "code", "code": "012345"}
