@@ -12,6 +12,7 @@ from .anisette.engine import Engine
 from .anisette.midservice import MidService, https_send
 from .anisette.provider import AnisetteError, Headers, LocalProvider, Provider
 from .anisette.remote import RemoteProvider, check_address
+from .apps import LibraryPart
 from .core import log
 from .core.net import Client
 from .core.store import Store
@@ -24,7 +25,7 @@ IDENTITY = "anisette.json"
 REMOTE_IDENTITY = "anisette-remote.json"
 SETTINGS = "settings.json"
 RESTARTABLE = ("setup", "anisette", "anisette-source", "signin", "signout", "export", "import",
-               "vpn", "pair", "pairing-import", "pairing-export", "check")
+               "vpn", "pair", "pairing-import", "pairing-export", "check", "remove", "clean")
 NEW_CODE_AFTER = 90  # seconds; Apple's codes change every 30 to 60
 
 
@@ -45,11 +46,14 @@ class CurrentProvider:
 
 
 class App:
-    def __init__(self, host: Host, store: Store, client: Client | None = None):
+    def __init__(self, host: Host, store: Store, client: Client | None = None, page: bool = True):
+        """`page`: False for a command that nobody watches. It leaves alone what another Icestore may be doing."""
+        self.page = page
         self.host = host
         self.store = store
         self.client = client or Client("Icestore/" + __version__)
         self.tasks = Tasks(store)
+        self.tasks.nobody_answers = not page
         self.stopping = threading.Event()
         self.ios = host.ios_version()
         self.address = ""  # where the page's server is, once it runs
@@ -61,7 +65,7 @@ class App:
         self._library = store.path(coreadi.FILE_NAME).is_file()
         self._last: tuple[float, str] | None = None
         for t in self.tasks.interrupted():
-            if t["kind"] in RESTARTABLE:  # nothing is lost by starting these again
+            if page and t["kind"] in RESTARTABLE:  # nothing is lost by starting these again
                 self.tasks.forget(t["id"])
         self.api = Api(self.tasks, self.state)
         self.api.route("POST", "anisette/setup")(lambda r: self.tasks.start("setup", {}, self.get_library).public())
@@ -72,13 +76,14 @@ class App:
         self.api.route("POST", "stop")(lambda r: self.stopping.set())
         self.account = AccountPart(self)
         self.device = DevicePart(self)
+        self.library = LibraryPart(self)
         log.line("Icestore %s, %s %s, iOS %s, Python %s" % (
             __version__, host.name, host.version, ".".join(map(str, self.ios or ("?",))),
             platform.python_version()))
 
     def state(self) -> dict:
         return {"version": __version__, "setup": self.setup_state(), "accounts": self.account.state(),
-                "device": self.device.state(),
+                "device": self.device.state(), "apps": self.library.state(),
                 "anisette": {"registered": self._registered, "server": self._server}}
 
     def set(self, name: str, value) -> None:

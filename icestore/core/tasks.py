@@ -42,9 +42,11 @@ class DeviceError(Exception):
 class Field:
     name: str
     label: str
-    kind: Literal["text", "email", "password", "code", "choice", "check"] = "text"
+    # "icon" gives JSON {width: file}, "files" names separated by commas; both name files on the shelf
+    kind: Literal["text", "email", "password", "code", "choice", "check", "icon", "files"] = "text"
     value: str = ""
     options: list[tuple[str, str]] = field(default_factory=list)  # (value, label) of a choice
+    more: bool = False  # shown only under "More options"
 
 
 @dataclass
@@ -95,16 +97,26 @@ class Task:
         self.check()
         self.percent = min(100, done * 100 // total) if total else None
 
-    def ask(self, question: Question) -> dict:
-        """Waits for the user. The answer holds every field's value, and "button"."""
+    def ask(self, question: Question, settled: Callable[[], bool] | None = None) -> dict:
+        """Waits for the user. The answer holds every field's value, and "button". `settled` is asked every
+        second: once it says yes the question goes away by itself and the answer is empty."""
+        if self._owner.nobody_answers:
+            raise UserError("Icestore needs you: %s. Open Icestore for that." % question.title.rstrip("."))
         with self._changed:
             self._check()
             self.question, self._answer, self.state = question, None, "asking"
-            self._changed.wait_for(lambda: self._stop or self._answer is not None)
-            self.question, self.state = None, "running"
-            self._check()
-            answer, self._answer = self._answer, None
-            return answer
+        try:
+            while True:
+                with self._changed:
+                    self._changed.wait_for(lambda: self._stop or self._answer is not None, 1 if settled else None)
+                    self._check()
+                    if self._answer is not None:
+                        return self._answer
+                if settled and settled():
+                    return {}
+        finally:
+            with self._changed:
+                self.question, self._answer, self.state = None, None, "running"
 
     def check(self) -> None:
         with self._changed:
@@ -204,6 +216,7 @@ class Tasks:
         self._tasks: dict[str, Task] = {}
         self._turns: deque[Task] = deque()
         self._lock = threading.Condition()
+        self.nobody_answers = False  # there is no page, only a command
         self._old = self._left_over()
 
     def start(self, kind: str, args: dict, run: Callable[[Task], object], keep: dict | None = None,
@@ -252,7 +265,7 @@ class Tasks:
         for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
             saved = self.store.read_json("%s/%s" % (FOLDER, path.name), None)
             if isinstance(saved, dict) and saved.keys() >= {"id", "kind", "args", "stage", "keep"} and \
-                    saved["id"] == path.stem:
+                    saved["id"] == path.stem and isinstance(saved["args"], dict) and isinstance(saved["keep"], dict):
                 found.append(saved)
         return found
 

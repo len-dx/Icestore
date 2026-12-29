@@ -69,7 +69,7 @@ class Api:
     def _state(self, _: Request) -> dict:
         return {
             "tasks": [t.public() for t in self.tasks.recent()],
-            "interrupted": [{k: t[k] for k in ("id", "kind", "stage")} for t in self.tasks.interrupted()],
+            "interrupted": [{**{k: t[k] for k in ("id", "kind", "stage")}, "name": t["keep"].get("name", "")} for t in self.tasks.interrupted()],
             **self.more_state(),
         }
 

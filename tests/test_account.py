@@ -77,7 +77,7 @@ def test_first_sign_in_shows_notice_once(rig, tmp_path):
     assert rig.task.state == "cancelled" and rig.apple.requests == []
     rig.sign_in()
     assert rig.task.state == "done" and "m***@example.com" in rig.task.result["text"], rig.task.error
-    assert rig.app.account.accounts.current().team_id == TEAM and rig.app.setup_state()[-1]["done"]
+    assert rig.app.account.accounts.current().team_id == TEAM and rig.app.setup_state()[2]["done"]
     rig.sign_in(notice=False)
     assert rig.task.state == "done" and len(rig.app.state()["accounts"]) == 1
     assert rig.apple.password.encode() not in everything_saved(tmp_path)
@@ -153,7 +153,7 @@ def test_sign_out(rig):
     rig.start(path).answer("Sign out", button="cancel")
     assert len(rig.app.state()["accounts"]) == 1
     rig.start(path).answer("Sign out")
-    assert rig.app.state()["accounts"] == [] and not rig.app.setup_state()[-1]["done"]
+    assert rig.app.state()["accounts"] == [] and not rig.app.setup_state()[2]["done"]
 
 
 def test_remote_mode_names_the_server_and_what_it_receives(rig, tmp_path):
@@ -163,7 +163,7 @@ def test_remote_mode_names_the_server_and_what_it_receives(rig, tmp_path):
     assert "https" in rig.asked("Where").text and rig.asked("Where").fields[1].value == "http://example.com"
     rig.answer("Where", **{"from": "server", "url": "https://ani.example/"})
     assert rig.app.state()["anisette"]["server"] == "https://ani.example"
-    assert [s["name"] for s in rig.app.setup_state()] == ["This device", "Apple ID"]
+    assert [s["name"] for s in rig.app.setup_state()][:2] == ["This device", "Apple ID"]
     assert rig.app.anisette.url == App(rig.host, rig.app.store, rig.apple).anisette.url
     rig.start("anisette/source").answer("Where", **{"from": "device", "url": ""})
     assert rig.app.state()["anisette"]["server"] == ""

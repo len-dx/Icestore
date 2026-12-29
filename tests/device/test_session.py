@@ -223,10 +223,10 @@ def test_lost_reply_is_InstallUnknown_and_keeps_staging(session, device, package
     with pytest.raises(InstallUnknown):
         apps.install(session, remote)
     assert remote in device.files
-    assert apps.landed(session, "a.b", "1.2", "34", before) and apps.landed(session, "a.b", "1.2", "34", None)
+    assert apps.landed(session, "a.b", "1.2", "34", before.path) and apps.landed(session, "a.b", "1.2", "34", "")
     now, = apps.installed(session)
-    assert not apps.landed(session, "a.b", "1.2", "34", now) and not apps.landed(session, "a.b", "1.3", "34", before)
-    assert not apps.landed(session, "a.c", "1.2", "34", None)
+    assert not apps.landed(session, "a.b", "1.2", "34", now.path) and not apps.landed(session, "a.b", "1.3", "34", before.path)
+    assert not apps.landed(session, "a.c", "1.2", "34", "")
 
 
 @pytest.mark.parametrize("answer, text", [

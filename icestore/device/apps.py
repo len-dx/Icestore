@@ -138,10 +138,10 @@ def _failed(code: str, text: str) -> InstallFailed:
     return InstallFailed(code, KNOWN.get(code) or "iOS did not do it: %s" % (text or code))
 
 
-def landed(session: Session, identifier: str, version: str, build: str, before: DeviceApp | None) -> bool:
-    """Whether the installation of this version took place after all."""
+def landed(session: Session, identifier: str, version: str, build: str, before: str) -> bool:
+    """Whether the installation of this version took place after all. `before`: the app's path until then, or ""."""
     now = next((a for a in installed(session) if a.identifier == identifier), None)
-    return now is not None and (now.version, now.build) == (version, build) and (not before or now.path != before.path)
+    return now is not None and (now.version, now.build) == (version, build) and now.path != before
 
 
 def uninstall(session: Session, identifier: str) -> None:

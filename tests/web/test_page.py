@@ -222,7 +222,10 @@ def test_pip_requested_before_play_in_same_tap(pairing):
     time.sleep(1.5)
     pairing.more["device"]["pairing"] = None
     pairing.tasks.active()[0].cancel()
-    p.wait_for_function("calls.at(-1)[0] === 'inline' && calls.at(-2)[0] === 'pause'", timeout=9000)
+    end = time.monotonic() + 9
+    while p.evaluate("calls.slice(-2).map((c) => c[0])") != ["pause", "inline"]:
+        assert time.monotonic() < end
+        p.wait_for_timeout(100)
     box = p.evaluate("(({ display, visibility }) => [display, visibility])(getComputedStyle(document.querySelector('video')))")
     assert box[0] != "none" and box[1] == "visible" and pairing.problems == []
 

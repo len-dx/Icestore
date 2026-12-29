@@ -5,6 +5,7 @@
 import json
 import os
 import plistlib
+import re
 import subprocess
 from pathlib import Path
 from urllib.parse import quote
@@ -69,6 +70,11 @@ class AShellHost:
     def save(self, name: str, data: bytes) -> str:
         Store(Path.home() / "Documents").write(name, data)
         return "%s in the Files app, under On My iPhone, a-Shell" % name
+
+    def progress(self, done: int, total: int, text: str) -> bool:
+        """For Shortcuts' Execute Long Command: iOS ends one that reports nothing."""
+        words = re.sub(r"[^\w .,:%-]+", " ", text).split()[:20]
+        return self._works(["progress", "%d/%d" % (done, total), *words])
 
     def interfaces(self) -> str:
         try:

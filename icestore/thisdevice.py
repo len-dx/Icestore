@@ -130,6 +130,10 @@ class DevicePart:
         return netinfo.wifi(netinfo.parse(self.app.host.interfaces()))
 
     def _pair(self, task: Task) -> dict:
+        self.pair(task)
+        return self._try(task, "Paired")
+
+    def pair(self, task: Task) -> None:
         if not self.state()["can_pair"]:
             raise UserError("Below iOS 27 pairing needs a file from a computer.")
         task.step("pair", "Starting")
@@ -146,7 +150,6 @@ class DevicePart:
             if not p.record:
                 raise UserError(p.reason, "log")
             self._keep(p.record)
-            return self._try(task, "Paired")
         finally:
             p.stop()
             self.pairing = None

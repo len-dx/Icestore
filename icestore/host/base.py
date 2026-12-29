@@ -32,6 +32,9 @@ class Host(Protocol):
 
     def ios_version(self) -> tuple[int, ...] | None: ...
 
+    def progress(self, done: int, total: int, text: str) -> bool:
+        """Tells whoever runs a command how far it is. False when nobody wants to know."""
+
     def interfaces(self) -> str:
         """What `ifconfig` prints; empty when that is not known."""
 
