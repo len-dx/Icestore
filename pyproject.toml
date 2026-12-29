@@ -12,6 +12,9 @@ dev = ["pytest", "unicorn", "capstone"]
 [tool.setuptools.packages.find]
 include = ["icestore*"]
 
+[tool.setuptools.package-data]
+icestore = ["anisette/certs/*.cer"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
