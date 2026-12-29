@@ -72,12 +72,12 @@ def start(app, path, data=None):
 def test_pair_from_settings_then_check(app, device):
     device.known = SimpleNamespace(get=lambda name, other: app.device.record.host.public)
     t = start(app, "pair")
-    until(lambda: "Pair with Icestore" in t.text)
-    assert app.state()["device"]["pairing"] == {"state": "announcing", "code": ""}
+    until(lambda: app.state()["device"]["pairing"] is not None)
+    pairing = app.state()["device"]["pairing"]
+    assert pairing["state"] == "code" and len(pairing["code"]) == 6
+    until(lambda: pairing["code"] in t.text)
 
     def code():
-        until(lambda: app.state()["device"]["pairing"]["code"])
-        until(lambda: app.device.pairing.code in t.text)
         return app.device.pairing.code
     assert settings.pair(app.device.pairing.port, code) == "paired"
     assert t.wait(20) and t.state == "done" and "iOS 27.0.1" in t.result["text"]
@@ -91,7 +91,7 @@ def test_pair_from_settings_then_check(app, device):
 def test_pairing_can_be_stopped(app, monkeypatch):
     monkeypatch.setattr(app.host, "notify", lambda *args: False)
     t = start(app, "pair")
-    until(lambda: "Pair with Icestore" in t.text)
+    until(lambda: "Type this code in Settings" in t.text)
     assert app.host.kept
     t.cancel()
     assert t.wait(10) and t.state == "cancelled" and app.device.pairing is None

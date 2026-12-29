@@ -66,10 +66,11 @@ def shown(p):
 
 def test_full_pairing_with_mock_settings(make, bonjour):
     p = make()
+    assert p.state == "code" and len(p.code) == 6  # visible before Settings connects
     records = bonjour.next()
     port = next(r.port for r in records if r.kind == mdns.SRV)
     assert settings.pair(port, lambda: shown(p)) == "paired"
-    assert p.wait(5) and p.states == ["announcing", "code", "paired"]
+    assert p.wait(5) and p.states == ["code", "paired"]
     r = p.record
     assert (r.peer.udid, r.peer.name, r.peer.model) == (settings.UDID, "iPhone18,4", "iPhone18,4")
     assert len(r.peer.public_key) == 32 and r.host.identifier in records[0].target
@@ -89,7 +90,7 @@ def test_wrong_code_then_right(make):
     assert settings.pair(p.port, lambda: "%06d" % ((int(shown(p)) + 1) % 1000000)) == "wrong"
     until(lambda: p.state == "wrong_code")
     assert settings.pair(p.port, lambda: shown(p)) == "paired"
-    assert p.wait(5) and p.record and p.states == ["announcing", "code", "wrong_code", "code", "paired"]
+    assert p.wait(5) and p.record and p.states == ["code", "wrong_code", "code", "paired"]
 
 
 def test_three_wrong_codes_fail(make):
@@ -104,7 +105,7 @@ def test_attempt_pair_verify_true_is_refused(make):
     p = make()
     with pytest.raises(Exception):
         settings.pair(p.port, lambda: "", verify=True)
-    assert p.state == "announcing"
+    assert p.state == "code"
 
 
 def test_nonsense_does_not_end_it(make):
@@ -130,7 +131,7 @@ def test_stop_while_code_is_shown(make):
             settings.pair(p.port, lambda: go.wait(10) and p.code)
     t = threading.Thread(target=device)
     t.start()
-    until(lambda: p.state == "code")
+    until(lambda: p._code_used)
     p.stop()
     go.set()
     t.join(5)

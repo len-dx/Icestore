@@ -23,7 +23,7 @@ let ending;
 let blink = false;
 
 const LINES = {
-  announcing: ["Open Settings,", "Privacy & Security, Developer Mode", "Tap Pair with Icestore"],
+  announcing: ["Starting pairing…", "Keep Icestore open"],
   wrong_code: ["That was not the code", "Tap Pair with Icestore again"],
   paired: ["Paired", "Go back to Icestore"],
   failed: ["That did not work", "Go back to Icestore"],

@@ -49,6 +49,7 @@ class Pairing:
         self.record: PairingRecord | None = None
         self.port = 0
         self._tries = 0
+        self._code_used = False
         self._listener: socket.socket | None = None
         self._session: socket.socket | None = None
         self._ended = threading.Event()
@@ -65,7 +66,7 @@ class Pairing:
             self._listener.close()
             return self._fail("Pairing does not work in this Wi-Fi network. Try another one.")
         log.line("pairing: waiting for Settings on port %d" % self.port)
-        self._set("announcing")
+        self._new_code()
         self._thread.start()
 
     def wait(self, timeout: float) -> bool:
@@ -203,7 +204,7 @@ class Pairing:
             if not self._ended.is_set():
                 log.line("pairing: %s" % e)
                 if self._session is sock and self.state == "code":
-                    self._set("announcing")
+                    self._set("code" if self.code else "announcing")
         else:
             if not self._ended.is_set():
                 self.record = PairingRecord(self.identity, peer)
@@ -226,7 +227,10 @@ class Pairing:
             "peerDeviceInfo": {"udid": "", "deviceKVSIncludesSensitiveInfo": False, "name": NAME, "model": MODEL,
                                "identifier": self.identity.identifier}}}}}})
         self._step(c, 1)
-        code = self._new_code().encode()
+        if self._code_used:
+            self._new_code()
+        self._code_used = True
+        code = self.code.encode()
 
         salt = os.urandom(16)
         server = srp.Server(srp.PAIRING, b"Pair-Setup", salt, srp.x_user(srp.PAIRING, salt, b"Pair-Setup", code))

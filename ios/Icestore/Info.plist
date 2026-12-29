@@ -6,7 +6,7 @@
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>0.1.4</string>
+  <key>CFBundleShortVersionString</key><string>0.1.5</string>
   <key>UILaunchScreen</key><dict/>
   <key>NSLocalNetworkUsageDescription</key><string>Icestore uses your local network to pair with this device and manage your apps.</string>
   <key>NSBonjourServices</key><array>
