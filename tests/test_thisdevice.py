@@ -72,12 +72,12 @@ def start(app, path, data=None):
 def test_pair_from_settings_then_check(app, device):
     device.known = SimpleNamespace(get=lambda name, other: app.device.record.host.public)
     t = start(app, "pair")
-    until(lambda: app.state()["device"]["pairing"] is not None)
-    pairing = app.state()["device"]["pairing"]
-    assert pairing["state"] == "code" and len(pairing["code"]) == 6
-    until(lambda: pairing["code"] in t.text)
+    until(lambda: "Pair with Icestore" in t.text)
+    assert app.state()["device"]["pairing"] == {"state": "announcing", "code": ""}
 
     def code():
+        until(lambda: app.state()["device"]["pairing"]["state"] == "code")
+        until(lambda: app.device.pairing.code in t.text)
         return app.device.pairing.code
     assert settings.pair(app.device.pairing.port, code) == "paired"
     assert t.wait(20) and t.state == "done" and "iOS 27.0.1" in t.result["text"]
@@ -91,11 +91,35 @@ def test_pair_from_settings_then_check(app, device):
 def test_pairing_can_be_stopped(app, monkeypatch):
     monkeypatch.setattr(app.host, "notify", lambda *args: False)
     t = start(app, "pair")
-    until(lambda: "Type this code in Settings" in t.text)
-    assert app.host.kept
+    until(lambda: "Pair with Icestore" in t.text)
+    assert app.host.kept and app.state()["device"]["pairing"]["code"] == ""
     t.cancel()
     assert t.wait(10) and t.state == "cancelled" and app.device.pairing is None
-    assert not app.host.kept
+    assert not app.host.kept and app.state()["device"]["pairing"] is None
+
+
+def test_wrong_code_clears_and_next_attempt_gets_a_new_code(app, monkeypatch):
+    monkeypatch.setattr(app.host, "notify", lambda *args: False)
+    t = start(app, "pair")
+    until(lambda: app.state()["device"]["pairing"] is not None)
+    p = app.device.pairing
+    assert app.state()["device"]["pairing"] == {"state": "announcing", "code": ""}
+    first, second = [], []
+
+    def wrong(seen):
+        until(lambda: p.state == "code")
+        seen.append(p.code)
+        return "%06d" % ((int(seen[0]) + 1) % 1000000)
+
+    assert settings.pair(p.port, lambda: wrong(first)) == "wrong"
+    until(lambda: p.state == "wrong_code")
+    assert app.state()["device"]["pairing"] == {"state": "wrong_code", "code": ""}
+    until(lambda: "not the code" in t.text and p.code == "")
+    assert settings.pair(p.port, lambda: wrong(second)) == "wrong"
+    until(lambda: p.state == "wrong_code")
+    assert len(first[0]) == 6 and len(second[0]) == 6 and second[0] != first[0]
+    t.cancel()
+    assert t.wait(10) and app.device.pairing is None
 
 
 def test_no_wifi(app, monkeypatch):

@@ -24,8 +24,10 @@ CLASH_MI = "https://apps.apple.com/app/id6744321968"
 MAX_RECORD = 1 << 20
 WHERE = "Settings, Privacy & Security, Developer Mode"
 TEXTS = {"announcing": "Open %s, and tap Pair with Icestore. The code appears here" % WHERE,
-         "wrong_code": "That was not the code. Tap Pair with Icestore in Settings again",
-         "paired": "Paired. Checking the connection"}
+         "connected": "Pairing with Settings. The code appears here",
+         "wrong_code": "That was not the code. Tap Pair with Icestore in Settings again; a new code comes",
+         "paired": "Paired. Checking the connection",
+         "failed": "Pairing did not work. Start it again"}
 FORGOTTEN = "The device does not know Icestore any more. Pair again in Icestore's settings."
 
 
@@ -148,7 +150,8 @@ class DevicePart:
                 now = p.state, p.code
                 if now != shown:
                     shown = now
-                    text = "Type this code in Settings: " + p.code if p.state == "code" else TEXTS[p.state]
+                    text = "Type this code in Settings: " + p.code if p.state == "code" else TEXTS.get(
+                        p.state, TEXTS["announcing"])
                     task.step("pair", text)
                     host.notify("Pair with Icestore", text + ".")
                 task.check()

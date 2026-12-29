@@ -29,7 +29,7 @@ TRIES = 3
 KIND = "setupManualPairing"
 MAC = bytes.fromhex("112233445566")
 
-State = Literal["announcing", "code", "wrong_code", "paired", "failed"]
+State = Literal["announcing", "connected", "code", "wrong_code", "paired", "failed"]
 
 
 class WrongCode(Exception):
@@ -49,7 +49,7 @@ class Pairing:
         self.record: PairingRecord | None = None
         self.port = 0
         self._tries = 0
-        self._code_used = False
+        self._wrong = 0
         self._listener: socket.socket | None = None
         self._session: socket.socket | None = None
         self._ended = threading.Event()
@@ -66,7 +66,7 @@ class Pairing:
             self._listener.close()
             return self._fail("Pairing does not work in this Wi-Fi network. Try another one.")
         log.line("pairing: waiting for Settings on port %d" % self.port)
-        self._new_code()
+        self._set("announcing")
         self._thread.start()
 
     def wait(self, timeout: float) -> bool:
@@ -87,6 +87,8 @@ class Pairing:
 
     def _set(self, state: State) -> None:
         self.state = state
+        if state != "code":
+            self.code = ""
         self.on_state(state)
 
     def _fail(self, reason: str) -> None:
@@ -130,7 +132,7 @@ class Pairing:
                 if now - seen > SUSPENDED:
                     log.line("pairing: iOS stopped Icestore for %d seconds" % (now - seen))
                     lost = True
-                if lost or now >= check:
+                if (lost or now >= check) and self.state in ("announcing", "wrong_code"):
                     check = now + 5
                     if self._renew(lost):
                         due, fast_until, lost = now, now + FAST_FOR, False
@@ -153,6 +155,8 @@ class Pairing:
             if lost:
                 self._listener.close()
                 self._listen()
+            elif self._announcer.wifi is not None:
+                self._announcer.withdraw()
             return self._announcer.open(wifi)
         except OSError as e:
             log.line("pairing: no new sockets: %s" % e)
@@ -163,20 +167,17 @@ class Pairing:
         try:
             if not select.select([self._listener], [], [], 0.2)[0]:
                 return True
-            sock, address = self._listener.accept()
+            sock, _ = self._listener.accept()
         except BlockingIOError:
             return True
         except (OSError, ValueError) as e:
             log.line("pairing: %s" % e)
             self._ended.wait(0.2)
             return False
-        if not _is_ours(address):
-            log.line("pairing: another device tried to connect")
-            sock.close()
-            return True
-        log.line("pairing: local connection accepted")
+        log.line("pairing: the device connected")
         self._hang_up()
         self._session = sock
+        self._set("connected")
         threading.Thread(target=self._talk, args=(sock,), name="pairing-session", daemon=True).start()
         return True
 
@@ -196,15 +197,16 @@ class Pairing:
             peer = self._pair(Channel(sock, "device"))
         except WrongCode:
             log.line("pairing: wrong code")
-            if self._tries >= TRIES:
+            self._wrong += 1
+            if self._wrong >= TRIES:
                 self._fail("The code was wrong three times. Start pairing again.")
-            else:
+            elif not self._ended.is_set():
                 self._set("wrong_code")
         except (BadFrame, ValueError, OSError) as e:
             if not self._ended.is_set():
                 log.line("pairing: %s" % e)
-                if self._session is sock and self.state == "code":
-                    self._set("code" if self.code else "announcing")
+                if self._session is sock and self.state in ("connected", "code"):
+                    self._set("announcing")
         else:
             if not self._ended.is_set():
                 self.record = PairingRecord(self.identity, peer)
@@ -227,10 +229,7 @@ class Pairing:
             "peerDeviceInfo": {"udid": "", "deviceKVSIncludesSensitiveInfo": False, "name": NAME, "model": MODEL,
                                "identifier": self.identity.identifier}}}}}})
         self._step(c, 1)
-        if self._code_used:
-            self._new_code()
-        self._code_used = True
-        code = self.code.encode()
+        code = self._new_code().encode()
 
         salt = os.urandom(16)
         server = srp.Server(srp.PAIRING, b"Pair-Setup", salt, srp.x_user(srp.PAIRING, salt, b"Pair-Setup", code))
@@ -260,11 +259,11 @@ class Pairing:
         return peer
 
     def _new_code(self) -> str:
-        """Only made when the device asks for it."""
+        """Only made when the device asks for it at pair-setup M1."""
         self._tries += 1
         self.code = "%06d" % secrets.randbelow(1_000_000)
         log.secret(self.code)
-        log.line("pairing: code ready")
+        log.line("pairing: code ready (try %d)" % self._tries)
         self._set("code")
         return self.code
 
@@ -291,15 +290,3 @@ def _peer(m5: dict[int, bytes]) -> Peer:
         return value if isinstance(value, kind) else kind()
     return Peer(get("remotepairing_udid"), get("accountID"), get("name"), get("model"), get("altIRK", bytes),
                 m5.get(tlv8.PUBLIC_KEY, b""))
-
-
-def _is_ours(address: tuple) -> bool:
-    """Whether the other side is this device: only its own addresses can be bound."""
-    host = address[0].removeprefix("::ffff:")  # IPv4, as an IPv6 socket shows it
-    v6 = ":" in host
-    with socket.socket(socket.AF_INET6 if v6 else socket.AF_INET, socket.SOCK_DGRAM) as s:
-        try:
-            s.bind((host, 0, *address[2:]) if v6 else (host, 0))
-            return True
-        except OSError:
-            return False

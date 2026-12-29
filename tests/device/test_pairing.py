@@ -4,7 +4,7 @@ import threading
 import pytest
 
 from icestore.core.store import Store
-from icestore.device import announce, mdns, pairhost
+from icestore.device import announce, mdns
 from icestore.device.netinfo import Interface
 from icestore.device.pairhost import Pairing
 from icestore.device.record import HostIdentity
@@ -66,11 +66,11 @@ def shown(p):
 
 def test_full_pairing_with_mock_settings(make, bonjour):
     p = make()
-    assert p.state == "code" and len(p.code) == 6  # visible before Settings connects
+    assert p.state == "announcing" and p.code == ""  # no code until Settings sends M1
     records = bonjour.next()
     port = next(r.port for r in records if r.kind == mdns.SRV)
     assert settings.pair(port, lambda: shown(p)) == "paired"
-    assert p.wait(5) and p.states == ["code", "paired"]
+    assert p.wait(5) and p.states == ["announcing", "connected", "code", "paired"]
     r = p.record
     assert (r.peer.udid, r.peer.name, r.peer.model) == (settings.UDID, "iPhone18,4", "iPhone18,4")
     assert len(r.peer.public_key) == 32 and r.host.identifier in records[0].target
@@ -87,25 +87,40 @@ def test_goodbye_sent(make, bonjour, tmp_path):
 
 def test_wrong_code_then_right(make):
     p = make()
-    assert settings.pair(p.port, lambda: "%06d" % ((int(shown(p)) + 1) % 1000000)) == "wrong"
-    until(lambda: p.state == "wrong_code")
-    assert settings.pair(p.port, lambda: shown(p)) == "paired"
-    assert p.wait(5) and p.record and p.states == ["code", "wrong_code", "code", "paired"]
+    first, second = [], []
+
+    def wrong():
+        first.append(shown(p))
+        return "%06d" % ((int(first[0]) + 1) % 1000000)
+
+    def right():
+        second.append(shown(p))
+        return second[0]
+
+    assert settings.pair(p.port, wrong) == "wrong"
+    until(lambda: p.state == "wrong_code" and p.code == "")
+    assert settings.pair(p.port, right) == "paired"
+    assert p.wait(5) and p.record and p.states == [
+        "announcing", "connected", "code", "wrong_code", "connected", "code", "paired"]
+    assert len(first[0]) == 6 and len(second[0]) == 6 and p._tries == 2
+    assert p.code == ""
 
 
 def test_three_wrong_codes_fail(make):
     p = make()
     for _ in range(3):
         assert settings.pair(p.port, lambda: shown(p) and "x") == "wrong"
-        until(lambda: p.state != "code")
+        until(lambda: p.state in ("wrong_code", "failed"))
     assert p.wait(5) and p.record is None and "three times" in p.reason
+    assert p.state == "failed" and p.code == ""
 
 
 def test_attempt_pair_verify_true_is_refused(make):
     p = make()
     with pytest.raises(Exception):
         settings.pair(p.port, lambda: "", verify=True)
-    assert p.state == "code"
+    until(lambda: p.state == "announcing")
+    assert p.code == "" and p.record is None
 
 
 def test_nonsense_does_not_end_it(make):
@@ -119,6 +134,8 @@ def test_nonsense_does_not_end_it(make):
                     pass
             except ConnectionError:
                 pass
+    until(lambda: p.state == "announcing")
+    assert p.code == ""
     assert settings.pair(p.port, lambda: shown(p)) == "paired"
 
 
@@ -131,7 +148,7 @@ def test_stop_while_code_is_shown(make):
             settings.pair(p.port, lambda: go.wait(10) and p.code)
     t = threading.Thread(target=device)
     t.start()
-    until(lambda: p._code_used)
+    until(lambda: p.state == "code")
     p.stop()
     go.set()
     t.join(5)
@@ -183,7 +200,11 @@ def test_no_wifi(make):
     assert p.wait(0) and "Wi-Fi" in p.reason
 
 
-def test_other_devices_are_refused():
-    assert pairhost._is_ours(("127.0.0.1", 5)) and pairhost._is_ours(("::ffff:127.0.0.1", 5, 0, 0))
-    assert pairhost._is_ours(("::1", 5, 0, 0))
-    assert not pairhost._is_ours(("203.0.113.9", 5)) and not pairhost._is_ours(("2001:db8::1", 5, 0, 0))
+def test_announces_through_every_path(monkeypatch):
+    wifi = Interface("en0", True, "127.0.0.1", "255.255.255.255", "fe80::1")
+    monkeypatch.setattr(socket, "if_nametoindex", lambda name: 4)
+    ways = announce._ways(wifi)
+    assert sorted(name for name, _, _ in ways) == ["bc-subnet", "bound-wifi", "uni-wifi", "uni6"]
+    assert all(sock.fileno() != -1 for _, sock, _ in ways)
+    for _, sock, _ in ways:
+        sock.close()

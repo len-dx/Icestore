@@ -68,17 +68,23 @@ def withdraw_leftover(store: Store, wifi: Interface) -> None:
 
 
 def _ways(wifi: Interface) -> list[tuple[str, socket.socket, tuple]]:
+    """The independent paths a-Shell can announce through on iOS: own Wi-Fi address, the same
+    from a socket bound to it, the subnet's broadcast address, and the Wi-Fi IPv6 link-local."""
     found = []
-    for name, family, address in (("own address", socket.AF_INET, wifi.ipv4),
-                                  ("broadcast", socket.AF_INET, wifi.broadcast),
-                                  ("IPv6", socket.AF_INET6, wifi.ipv6)):
+    for name, family, address, bind in (
+            ("uni-wifi", socket.AF_INET, wifi.ipv4, None),
+            ("bound-wifi", socket.AF_INET, wifi.ipv4, wifi.ipv4),
+            ("bc-subnet", socket.AF_INET, wifi.broadcast, None),
+            ("uni6", socket.AF_INET6, wifi.ipv6, None)):
         if not address:
             continue
         sock = None
         try:
             sock = socket.socket(family, socket.SOCK_DGRAM)
+            if bind:
+                sock.bind((bind, 0))
             to = (address, mdns.PORT)
-            if name == "broadcast":
+            if name == "bc-subnet":
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
             if family == socket.AF_INET6:
                 to += (0, socket.if_nametoindex(wifi.name))
