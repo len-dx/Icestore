@@ -24,7 +24,7 @@ pub struct Image {
     pub binds: Vec<Bind>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoadError {
     Malformed(&'static str),
     Memory(Fault),
