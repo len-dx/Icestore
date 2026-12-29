@@ -10,16 +10,11 @@ on an iPhone. The native app still needs an Xcode build and simulator tests.
 Use the full **a-Shell** app on iOS 17.4 or later. Run this in a-Shell:
 
 ```sh
-curl -fSL --max-time 60 -u len-dx -H 'Accept: application/vnd.github.raw+json' 'https://api.github.com/repos/len-dx/Icestore/contents/downloads/icestore.pyz?ref=main' -o ~/Documents/icestore.pyz && python3 ~/Documents/icestore.pyz
+curl -fSL --max-time 60 https://raw.githubusercontent.com/len-dx/Icestore/main/downloads/icestore.pyz -o ~/Documents/icestore.pyz && python3 ~/Documents/icestore.pyz
 ```
 
-This repository is private. At curl's password prompt, enter a **GitHub
-fine-grained personal access token** limited to this repository with **Contents:
-Read-only**. Use your own GitHub username in place of `len-dx` if different.
-Don't put the token in the command or use your Apple ID password.
-
-**Without a token:** while signed into GitHub in Safari, open
-[icestore.pyz](downloads/icestore.pyz), download the raw file and save it to
+**Manual install:** In Safari, download
+[icestore.pyz](https://raw.githubusercontent.com/len-dx/Icestore/main/downloads/icestore.pyz) and save it to
 **Files → On My iPhone → a-Shell**. Run `python3 ~/Documents/icestore.pyz`.
 
 Keep the window open. On subsequent launches, type `icestore`. Repeat the
