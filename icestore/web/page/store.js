@@ -53,19 +53,17 @@ function picture(url, style, text = "") {
 const appPicture = (a) => picture(a.icon, "app-icon", [...a.name][0]);
 
 function show(next, ...nodes) {
+  const first = !place;
   place = next;
   storeRoot.replaceChildren(...nodes.flat().filter(Boolean));
   if (state.now) next.update?.(state.now);
+  if (!first) storeRoot.querySelector("h1").focus({ preventScroll: true }); // tells a screen reader where it is
   scrollTo(0, 0);
 }
 
 const back = (label = "Store") => button("Back to " + label, async () => showList(), "plain back");
 
-function heading(text) {
-  const node = el("h1", { tabindex: "-1" }, text);
-  setTimeout(() => node.focus({ preventScroll: true }));
-  return node;
-}
+const heading = (text) => el("h1", { tabindex: "-1" }, text);
 
 // the list
 
