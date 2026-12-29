@@ -35,7 +35,8 @@ export async function showLog() {
   open = null;
   show(title("Log"), el("pre", { class: "log", tabindex: "0", "aria-label": "Log" }, lines),
     el("div", { class: "buttons" }, button("Copy", async () => {
-      await navigator.clipboard.writeText(lines);
+      // a-Shell's web view has no clipboard for pages, so Icestore copies there.
+      if (!(await api("POST", "log/copy", {})).copied) await navigator.clipboard.writeText(lines);
       notice("Copied");
     }, "plain"), button("Close", close)));
 }

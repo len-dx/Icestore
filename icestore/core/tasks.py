@@ -10,7 +10,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Callable, Literal
 
 from . import log
-from .store import StorageFull, Store
+from .net import NetError
+from .store import StorageFull, Store, is_full
 
 FOLDER = "tasks"
 KEEP_FINISHED = 20
@@ -172,9 +173,14 @@ class Task:
             error = {"text": e.text, "action": e.action}
         except StorageFull as e:
             error = {"text": str(e), "action": None}
-        except Exception:
+        except NetError as e:
+            log.line("%s: %s: %s" % (self.kind, e.kind, e))
+            error = {"text": "The connection failed: %s." % e, "action": "log"}
+        except Exception as e:
             log.line("%s failed: %s" % (self.kind, traceback.format_exc()))
             error = {"text": UNKNOWN, "action": "log"}
+            if isinstance(e, OSError) and is_full(e):
+                error = {"text": str(StorageFull()), "action": None}
         finally:
             self._owner._end_turn(self)
             self._owner.forget(self.id)

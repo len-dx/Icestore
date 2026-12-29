@@ -1,0 +1,35 @@
+"""Icestore on a computer, for development."""
+
+import os
+import platform
+import sys
+import webbrowser
+from pathlib import Path
+
+from icestore.anisette.engine import ProgramRunner
+from icestore.core.store import Store
+
+from .base import MainThread, dist
+
+
+class DesktopHost:
+    name = "desktop"
+
+    def __init__(self):
+        self.version = platform.platform()
+        self.data_dir = Path(os.environ.get("ICESTORE_DATA") or Path.home() / ".icestore")
+        self.main = MainThread()
+
+    def show_page(self, url: str) -> bool:
+        return webbrowser.open(url)
+
+    open_url = show_page
+
+    def copy(self, text: str) -> bool:
+        return False  # the browser can do it itself
+
+    def adi_runner(self, store: Store) -> ProgramRunner:
+        return ProgramRunner([str(dist() / ("icestore-adi.exe" if sys.platform == "win32" else "icestore-adi"))])
+
+    def ios_version(self) -> None:
+        return None

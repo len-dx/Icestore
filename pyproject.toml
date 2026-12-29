@@ -7,13 +7,13 @@ license = "MIT"
 dependencies = ["cryptography==3.4.8"]
 
 [project.optional-dependencies]
-dev = ["pytest", "unicorn", "capstone"]
+dev = ["pytest", "playwright", "unicorn", "capstone"]
 
 [tool.setuptools.packages.find]
 include = ["icestore*"]
 
 [tool.setuptools.package-data]
-icestore = ["core/certs/*.cer"]
+icestore = ["core/certs/*.cer", "web/page/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

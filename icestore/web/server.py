@@ -40,11 +40,13 @@ HEADERS = {
 
 
 class Server:
-    def __init__(self, api: Api, store: Store):
+    """`port` and `key` are those of the last run, so that a page left open goes on working."""
+
+    def __init__(self, api: Api, store: Store, port: int = 0, key: str = ""):
         self.api = api
         self.store = store
-        self.key = secrets.token_urlsafe(16)
-        self.port = 0
+        self.key = key if len(key) >= 20 else secrets.token_urlsafe(16)
+        self.port = port
         self.page = {p.name: p.read_bytes() for p in (resources.files(__package__) / "page").iterdir()
                      if p.name.rpartition(".")[2] in TYPES}
         self._http: ThreadingHTTPServer | None = None
@@ -59,7 +61,12 @@ class Server:
     def start(self) -> str:
         if (folder := self.store.path(UPLOADS)).is_dir():
             self.store.remove_tree(folder)  # what a killed run left
-        self._listen()
+        try:
+            self._listen()
+        except (OSError, OverflowError):  # another app has the port and may have seen the key
+            self.port, self.key = 0, secrets.token_urlsafe(16)
+            log.secret(self.key)
+            self._listen()
         threading.Thread(target=self._watch, name="server-watch", daemon=True).start()
         return self.url
 
