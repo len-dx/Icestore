@@ -55,7 +55,14 @@ def run(command, tmp_path):
 
 def test_status_on_fresh_store(run):
     r = run(request("status"))
-    assert r["ok"] and r["ret"] == -45061 and r["store"] == {} and r["instructions"] > 899901
+    assert r["ok"] and r["ret"] == -45061 and r["instructions"] > 899901
+    assert r["store"] == {"adi-000001F5.pb": "", "adi-gb.lck": ""}
+
+
+def test_store_can_be_handed_back(run):
+    first = run(request("status"))["store"]
+    again = run(request("status", store=first))
+    assert again["ok"] and again["store"] == first
 
 
 @pytest.mark.parametrize("bad", [b"", b"{", b"[]", b'{"op": "status"}', b'{"op": "\xff"}'])
