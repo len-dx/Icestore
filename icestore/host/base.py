@@ -17,6 +17,10 @@ class Host(Protocol):
     version: str
     data_dir: Path
     main: "MainThread"
+    own_identifier: str  # of the app that is Icestore itself; "" in a-Shell
+
+    def own_profile(self) -> bytes:
+        """The profile the running app was signed with."""
 
     def show_page(self, url: str) -> bool: ...
 

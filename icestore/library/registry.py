@@ -71,7 +71,7 @@ class Registry:
         self._apps = {}
         if isinstance(found, list):
             for d in found:
-                app = _read(d)
+                app = read(d)
                 if app:
                     self._apps[app.identifier] = app
                 else:
@@ -123,7 +123,7 @@ class Registry:
         self._seen = self._stamp()
 
 
-def _read(d) -> Installed | None:
+def read(d) -> Installed | None:
     kinds = {f.name: f.type for f in fields(Installed) if f.name != "more"}
     try:
         app = Installed(**{k: v for k, v in d.items() if k in kinds}, more={k: v for k, v in d.items() if k not in kinds})

@@ -15,7 +15,7 @@ from icestore.host.base import MainThread
 
 
 class FakeHost:
-    name, version = "test", "1"
+    name, version, own_identifier = "test", "1", ""
 
     def __init__(self, folder):
         self.data_dir, self.main, self.shown = folder, MainThread(), []

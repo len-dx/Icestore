@@ -83,6 +83,7 @@ def run(app: "App", task: Task, identifiers: list[str] | None,
         newer: Callable[[Installed], str] | None = None) -> Summary:
     """`newer` fetches another version of an app and gives its place on the shelf."""
     wanted = [a for a in app.library.registry.all() if identifiers is None or a.identifier in identifiers]
+    wanted.sort(key=lambda a: a.identifier == app.host.own_identifier)  # replacing Icestore itself ends it
     result = Summary()
     ready: list[_Ready] = []
     if not wanted:
@@ -225,6 +226,11 @@ def remove(app: "App", task: Task, identifier: str) -> dict:
         raise UserError("Icestore does not know this app any more.")
     answer = task.ask(Question("Delete %s?" % a.name, "The app and all its data are deleted from this device.",
                                buttons=[Button("ok", "Delete", "danger"), Button("cancel", "Cancel", "plain")]))
+    if answer["button"] == "ok" and identifier == app.host.own_identifier:
+        answer = task.ask(Question(
+            "This is Icestore itself", "Its sign-in, certificates, pairing and lists are deleted too, and nothing refreshes "
+            "your other apps any more. Save Icestore's data in Settings first if you want to go on elsewhere.",
+            buttons=[Button("cancel", "Keep Icestore"), Button("ok", "Delete Icestore", "danger")]))
     if answer["button"] != "ok":
         raise Cancelled
     with Connection(app, task) as connection:

@@ -154,6 +154,11 @@ class DevicePart:
             p.stop()
             self.pairing = None
 
+    def take(self, record: PairingRecord, about: dict) -> None:
+        """From another Icestore on this device."""
+        self._keep(record)
+        self.know(**about)
+
     def _keep(self, record: PairingRecord) -> None:
         self.app.store.write(RECORD, record.to_plist())
         self.record = record

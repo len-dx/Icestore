@@ -54,7 +54,7 @@ class LibraryPart:
         api("POST", "interrupted/{id}/resume")(self._resume)
         api("POST", "storage/clean")(lambda r: app.tasks.start("clean", {}, self._clean).public())
         if app.page:
-            self._sweep()
+            self.sweep()
 
     def state(self) -> dict:
         accounts = {a.id: a.shown for a in self.app.account.accounts.list()}
@@ -78,7 +78,7 @@ class LibraryPart:
                 used.add(str(keep["app"].get("icon") or ""))
         self.registry.tidy(self.shelf, used)
 
-    def _sweep(self) -> None:
+    def sweep(self) -> None:
         """What an earlier run left behind."""
         wanted = {t["keep"].get("file") for t in self.app.tasks.interrupted()}
         folder = self.app.store.path(install.SIGNED)

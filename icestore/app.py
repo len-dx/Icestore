@@ -18,7 +18,9 @@ from .core.net import Client
 from .core.store import Store
 from .core.tasks import Button, Cancelled, Field, Question, Task, Tasks, UserError
 from .host import Host
+from .library import install
 from .library.jit import JitPart
+from .library.transfer import TransferPart
 from .shop import StorePart
 from .thisdevice import DevicePart
 from .web.api import Api
@@ -28,7 +30,7 @@ REMOTE_IDENTITY = "anisette-remote.json"
 SETTINGS = "settings.json"
 RESTARTABLE = ("setup", "anisette", "anisette-source", "signin", "signout", "export", "import",
                "vpn", "pair", "pairing-import", "pairing-export", "check", "remove", "clean", "source",
-               "jit", "guests", "give-pairing", "give-certificate")
+               "jit", "guests", "transfer-out", "transfer-in", "give-pairing", "give-certificate")
 NEW_CODE_AFTER = 90  # seconds; Apple's codes change every 30 to 60
 
 
@@ -82,6 +84,9 @@ class App:
         self.jit = JitPart(self)
         self.library = LibraryPart(self)
         self.shop = StorePart(self)
+        self.transfer = TransferPart(self)
+        if page:
+            install.finish_own(self)
         log.line("Icestore %s, %s %s, iOS %s, Python %s" % (
             __version__, host.name, host.version, ".".join(map(str, self.ios or ("?",))),
             platform.python_version()))

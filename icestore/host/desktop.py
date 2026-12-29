@@ -13,7 +13,7 @@ from .base import MainThread, dist
 
 
 class DesktopHost:
-    name = "desktop"
+    name, own_identifier = "desktop", ""
 
     def __init__(self):
         self.version = platform.platform()

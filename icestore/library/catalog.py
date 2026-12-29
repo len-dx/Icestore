@@ -112,6 +112,17 @@ class Catalog:
             self._read[ident] = source
             self._save()
 
+    def unknown(self, sources: list[dict]) -> list[SourceState]:
+        """Those of another Icestore that are not here yet."""
+        found = [s for d in sources if (s := _load({"id": "", **d})) and not self._get(s.id)]
+        return list({s.id: s for s in found}.values())
+
+    def restore(self, sources: list[dict]) -> None:
+        with self._lock:
+            self._sources = (self._sources + self.unknown(sources))[:MAX_SOURCES]
+            self._save()
+        self.start_refresh()
+
     def remove(self, ident: str) -> None:
         with self._lock:
             if s := self._get(ident):

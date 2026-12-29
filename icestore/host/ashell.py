@@ -33,7 +33,7 @@ def one_word(url: str) -> str:
 
 
 class AShellHost:
-    name = "a-shell"
+    name, own_identifier = "a-shell", ""
 
     def __init__(self):
         self.version = os.environ.get("APPVERSION") or os.environ.get("TERM_PROGRAM_VERSION") or ""

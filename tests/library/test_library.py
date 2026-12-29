@@ -209,7 +209,8 @@ def kill(rig, monkeypatch, name):
     """iOS ends Icestore there: nothing is cleaned up any more."""
     def stop(*a, **k):
         kept.append((rig.task.id, (rig.folder / "tasks" / (rig.task.id + ".json")).read_bytes(),
-                     {p: p.read_bytes() for d in ("signed", "shelf") for p in (rig.folder / d).rglob("*") if p.is_file()}))
+                     {p: p.read_bytes() for d in ("signed/*", "shelf/**/*", install.OWN) for p in rig.folder.glob(d)
+                      if p.is_file()}))
         raise Killed
     kept = []
     with monkeypatch.context() as m:

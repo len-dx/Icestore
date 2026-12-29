@@ -24,11 +24,13 @@ from . import options as choices
 from . import partners
 from .connection import Connection
 from .registry import Installed
+from .registry import read as read_record
 
 if TYPE_CHECKING:
     from icestore.app import App
 
 SIGNED = "signed"
+OWN = "own-install.json"  # there while Icestore replaces itself, which ends it
 SPACE = 2.5            # the signed file, its copy on the device, and the installed app
 CONFIRM_FOR = 90
 TRUST = ("If iOS says that the developer is not trusted: Settings, General, VPN & Device Management, your Apple ID, "
@@ -200,12 +202,19 @@ def plain(value):
 def deliver(app: "App", task: Task, connection: Connection, record: Installed, keep: dict) -> Installed:
     """The device half."""
     file, registry = signed_file(app, keep), app.library.registry
+    own = record.identifier == app.host.own_identifier
     session = connection.for_device()
     before = next((a for a in apps.installed(session) if a.identifier == record.identifier), None)
     if not ("before" in keep and _landed(session, record, keep["before"])):
         if before and not registry.get(record.identifier):
             _ask_to_replace(task, record)
-        _send(task, connection, record, file, keep, before.path if before else "")
+        if own:
+            app.store.write_json(OWN, {"app": asdict(record), "task": task.id})
+        try:
+            _send(task, connection, record, file, keep, before.path if before else "")
+        finally:
+            if own:
+                app.store.remove(OWN)
     now = next((a for a in apps.installed(connection.for_device()) if a.identifier == record.identifier), None)
     record.signer, record.installed_at = now.signer if now else "", time.time()
     old = registry.get(record.identifier)
@@ -214,6 +223,27 @@ def deliver(app: "App", task: Task, connection: Connection, record: Installed, k
     forget(app, keep)
     app.library.tidy()
     return record
+
+
+def finish_own(app: "App") -> None:
+    """After Icestore replaced itself: the profile of the running app tells whether that worked."""
+    saved = app.store.read_json(OWN, None)
+    if not isinstance(saved, dict):
+        return
+    record = read_record(saved.get("app"))
+    try:
+        uuid = read_profile(app.host.own_profile()).uuid
+    except ValueError:
+        uuid = ""
+    if record and uuid and any(p.get("uuid") == uuid for p in record.profiles.values()):
+        record.installed_at = time.time()
+        app.library.registry.put(record)
+        app.tasks.forget(saved.get("task"))
+        log.line("install: Icestore replaced itself")
+    else:
+        log.line("install: Icestore did not replace itself")
+    app.store.remove(OWN)
+    app.library.sweep()
 
 
 def _send(task: Task, connection: Connection, record: Installed, file: Path, keep: dict, before: str) -> None:
