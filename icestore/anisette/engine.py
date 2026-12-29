@@ -18,10 +18,11 @@ SERIAL_LETTERS = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 ENTROPY = 4096
 # While this old-style file exists CoreADI reports the machine as not provisioned.
 OLD_STORE = "adi.pb"
+LEFTOVER_AGE = 600
 
 
 class AdiError(Exception):
-    """`kind`: adi (Apple's own `code`), unsupported, fault or input."""
+    """`kind`: adi (Apple's own `code`), unsupported, fault, input or files."""
 
     def __init__(self, kind: str, detail: str, code: int | None = None):
         super().__init__(detail)
@@ -126,8 +127,12 @@ class Engine:
         """Runs one call and takes over the store as the library left it."""
         request = {"op": op, "now_us": int(self.now() * 1_000_000), "host_uuid": m.host_uuid,
                    "entropy": _b64(os.urandom(ENTROPY)), "store": _encoded(m.store), **values}
-        self.work.mkdir(parents=True, exist_ok=True)
-        folder = Path(tempfile.mkdtemp(prefix="adi-", dir=self.work))
+        try:
+            self.work.mkdir(parents=True, exist_ok=True)
+            self._remove_leftovers()
+            folder = Path(tempfile.mkdtemp(prefix="adi-", dir=self.work))
+        except OSError as e:
+            raise AdiError("files", "the work folder cannot be used: %s" % e) from e
         try:
             shutil.copyfile(self.library, folder / "coreadi.bin")
             (folder / "request.json").write_text(json.dumps(request), encoding="ascii")
@@ -141,7 +146,7 @@ class Engine:
             if op == "begin":
                 self._session = (folder / "session.bin").read_bytes()
         except OSError as e:
-            raise AdiError("fault", "icestore-adi files: %s" % e) from e
+            raise AdiError("files", "the work folder cannot be used: %s" % e) from e
         finally:
             shutil.rmtree(folder, ignore_errors=True)
         try:
@@ -151,6 +156,15 @@ class Engine:
         store.pop(OLD_STORE, None)
         m.store = store
         return answer
+
+    def _remove_leftovers(self) -> None:
+        """Folders of runs that were killed hold secrets. Young ones may belong to another process."""
+        for folder in self.work.glob("adi-*"):
+            try:
+                if time.time() - folder.stat().st_mtime > LEFTOVER_AGE:
+                    shutil.rmtree(folder, ignore_errors=True)
+            except OSError:
+                pass
 
 
 def _answer(path: Path) -> dict:

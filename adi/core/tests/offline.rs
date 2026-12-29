@@ -1,10 +1,11 @@
-//! CoreADI calls that need no answer from Apple. Set ICESTORE_COREADI to run them.
+//! CoreADI calls that need no answer from Apple. Set ICESTORE_COREADI to its path and
+//! run `cargo test --release -- --include-ignored`.
 
 use adi_core::{Error, Host, Session};
 
-fn library() -> Option<Vec<u8>> {
-    let path = std::env::var("ICESTORE_COREADI").ok()?;
-    Some(std::fs::read(path).unwrap())
+fn library() -> Vec<u8> {
+    let path = std::env::var("ICESTORE_COREADI").expect("ICESTORE_COREADI is not set");
+    std::fs::read(path).unwrap()
 }
 
 fn host() -> Host {
@@ -34,8 +35,9 @@ fn answers(s: &mut Session) {
 }
 
 #[test]
+#[ignore = "needs ICESTORE_COREADI"]
 fn fresh_machine_answers_like_the_reference() {
-    let Some(library) = library() else { return };
+    let library = library();
     let mut s = Session::start(&library, host()).unwrap();
     println!("Initialize: {} instructions, store {:?}", s.instructions(), s.files().keys());
     answers(&mut s);
@@ -43,8 +45,9 @@ fn fresh_machine_answers_like_the_reference() {
 }
 
 #[test]
+#[ignore = "needs ICESTORE_COREADI"]
 fn saved_and_loaded_session_gives_the_same_answers() {
-    let Some(library) = library() else { return };
+    let library = library();
     let mut s = Session::start(&library, host()).unwrap();
     let saved = s.save().unwrap();
     println!("saved session: {} bytes", saved.len());

@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import sys
 
@@ -121,3 +122,20 @@ def test_machine_survives_json():
 def test_secrets_do_not_appear_in_repr():
     m = Machine.new()
     assert m.device_id not in repr(m) and m.host_uuid not in repr(m)
+
+
+def test_leftovers_of_killed_runs_are_removed(engine, tmp_path):
+    old, young = tmp_path / "work" / "adi-old", tmp_path / "work" / "adi-young"
+    for folder in (old, young):
+        folder.mkdir(parents=True)
+        (folder / "request.json").write_text("secret")
+    os.utime(old, (1, 1))
+    engine.provisioned(Machine.new())
+    assert not old.exists() and young.exists()
+
+
+def test_unusable_work_folder_is_said(runner, tmp_path):
+    (tmp_path / "lib").write_bytes(b"LIB")
+    with pytest.raises(AdiError) as e:
+        Engine(runner, tmp_path / "lib", tmp_path / "lib").provisioned(Machine.new())
+    assert e.value.kind == "files"

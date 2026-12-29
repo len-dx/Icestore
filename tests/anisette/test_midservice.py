@@ -1,5 +1,7 @@
 import plistlib
+import socket
 import ssl
+import threading
 
 import pytest
 
@@ -48,7 +50,8 @@ def test_429_is_not_retried(apple):
 
 
 @pytest.mark.parametrize("body", [b"", b"<html>", plistlib.dumps([1]), plistlib.dumps({"Response": 1}),
-                                  plistlib.dumps({"Response": {"spim": 5}}), b"bplist00" + b"\xff" * 40])
+                                  plistlib.dumps({"Response": {"spim": 5}}), b"bplist00" + b"\xff" * 40,
+                                  b'<?xml version="1.0" encoding="nope"?><plist/>'])
 def test_junk_answers_become_AppleRefused(body):
     s = MidService(lambda *a: (200, {}, body))
     s.urls = {"midStartProvisioning": "https://x/"}
@@ -74,3 +77,18 @@ def test_tls_checks_certificates_and_trusts_apple():
 def test_plain_http_is_refused():
     with pytest.raises(OSError, match="https"):
         midservice.https_send()("GET", "http://gsa.apple.com/", {}, None)
+
+
+@pytest.mark.parametrize("reply", [b"garbage\r\n\r\n", b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\nabc",
+                                   b"HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\nabc", b""])
+def test_broken_http_is_an_OSError(reply):
+    listener = socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        sock, _ = listener.accept()
+        with sock:
+            sock.recv(4096)
+            sock.sendall(reply)
+    threading.Thread(target=serve, daemon=True).start()
+    with listener, pytest.raises(OSError):
+        midservice.https_send(5, plain=True)("GET", "http://127.0.0.1:%d/" % listener.getsockname()[1], {}, None)

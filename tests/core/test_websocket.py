@@ -1,6 +1,7 @@
 import socket
 import struct
 import threading
+import time
 
 import pytest
 
@@ -96,3 +97,18 @@ def test_servers_without_websocket_are_refused(reply):
 def test_other_addresses_are_refused():
     with pytest.raises(WebSocketError):
         WebSocket.connect("http://127.0.0.1/", 1)
+
+
+def test_server_that_only_pings_is_given_up():
+    def script(c):
+        while True:
+            c.sock.sendall(frame(9, b""))
+            time.sleep(0.05)
+    s = Server(script)
+    w = WebSocket.connect("ws" + s.url[4:], 0.5)
+    start = time.monotonic()
+    with pytest.raises(OSError):
+        w.receive()
+    assert time.monotonic() - start < 3
+    w.close()
+    s.close()

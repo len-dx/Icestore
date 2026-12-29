@@ -8,7 +8,7 @@ import pytest
 from icestore.anisette.midservice import MidService, https_send
 from icestore.anisette.provider import AnisetteError
 from icestore.anisette.remote import RemoteProvider, check_address
-from tests.mock.anisette_v3 import Server
+from tests.mock.anisette_v3 import Server, frame
 from tests.mock.midservice import MockApple
 
 
@@ -66,7 +66,9 @@ def test_good_addresses(url):
 
 
 @pytest.mark.parametrize("url", ["http://ani.example.com", "http://8.8.8.8", "ftp://x", "", "example.com",
-                                 "https://a:b@example.com", "file:///etc/passwd", "https://", "https://x/?a=1"])
+                                 "https://a:b@example.com", "file:///etc/passwd", "https://", "https://x/?a=1",
+                                 "https://example.com:69x", "https://a b.com", "https://%s.com" % ("a" * 64),
+                                 "https://a..b", "https://[::1", "https://x/\u00e9", "https://x:99999"])
 def test_http_url_is_refused_except_private_addresses(url):
     with pytest.raises(ValueError):
         check_address(url)
@@ -120,3 +122,32 @@ def test_unreachable_server(rig):
 def test_redirects_are_not_followed(rig):
     http, _, _ = https_send(plain=True)("GET", rig.server.url + "/moved", {}, None)
     assert http == 302
+
+
+def test_refused_start_with_a_wrong_clock_blames_the_clock(rig):
+    rig.apple.fail["midStartProvisioning"] = [(433, -1)]
+    assert failure(rig.provider(now=lambda: time.time() + 3600).headers).reason == "clock"
+
+
+def test_deeply_nested_answer_is_refused(rig):
+    rig.server.script = lambda c: c.sock.sendall(frame(1, b"[" * 200000))
+    assert failure(rig.provider().headers).reason == "network"
+
+
+def test_server_that_fails_after_apple_accepts_is_limited(rig):
+    def script(c):
+        c.text({"result": "GiveEndProvisioningData", "cpim": "Q1BJTQ=="})
+        c.json()
+        c.text({"result": "EndProvisioningError"})
+    rig.server.script = script
+    reasons = [failure(rig.provider().headers).reason for _ in range(7)]
+    assert len(rig.apple.named("midFinishProvisioning")) == 5 and reasons[-1] == "throttled"
+
+
+def test_only_the_unreachable_one_is_named(rig):
+    def send(*a):
+        raise OSError("no route")
+    p = RemoteProvider(rig.server.url, MidService(send), lambda: None, rig.save)
+    assert "Apple cannot" in str(failure(p.headers))
+    rig.server.close()
+    assert "Anisette server cannot" in str(failure(rig.provider().headers))

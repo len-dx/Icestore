@@ -204,3 +204,36 @@ def test_header_values(rig):
 def test_headers_do_not_appear_in_repr(rig):
     h = rig.provider().headers()
     assert h.otp not in repr(h) and h.machine_id not in repr(h) and h.device_id not in repr(h)
+
+
+@pytest.mark.parametrize("step", ["end", "otp"])
+def test_lasting_failure_registers_five_machines_a_day_at_most(rig, step):
+    code = -45061 if step == "otp" else None
+    rig.engine.fail[step] = [AdiError("adi", "no", code) for _ in range(99)]
+    reasons = [failure(rig.provider().headers) for _ in range(9)]
+    assert len(rig.devices()) == 5 and reasons[-1] == "throttled"
+    rig.provider().new_identity()
+    assert failure(rig.provider().headers) == "throttled" and len(rig.devices()) == 5
+    rig.engine.fail.clear()
+    rig.now = rig.apple.clock = lambda: time.time() + 86401
+    assert rig.provider().headers()
+
+
+def test_refused_resync_with_a_wrong_clock_blames_the_clock(rig):
+    p = rig.provider()
+    p.headers()
+    rig.now = lambda: time.time() + 3600
+    rig.apple.fail["midSyncMachine"] = [(433, -1)]
+    assert failure(lambda: p.resync(b"SIM")) == "clock"
+
+
+def test_full_disk_is_not_blamed_on_apple(rig):
+    def full(data):
+        raise OSError("disk full")
+    rig.save = full
+    p = rig.provider()
+    assert failure(p.headers) == failure(p.new_identity) == "storage"
+    assert rig.devices() == []
+    rig.engine.fail["begin"] = [AdiError("files", "no work folder")]
+    rig.save = lambda data: None
+    assert failure(rig.provider().headers) == "storage"

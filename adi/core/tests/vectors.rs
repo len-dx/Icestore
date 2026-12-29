@@ -120,12 +120,13 @@ fn all_vectors_match() {
     check(include_bytes!("vectors.bin"));
 }
 
-/// The long list, made locally: ICESTORE_VECTORS=path.
+/// The long list (200 cases per form), made with
+/// `python tools/dev/fuzz_insns.py OUT 200`. vectors.bin is a short one, to keep the repository small.
 #[test]
+#[ignore = "needs ICESTORE_VECTORS"]
 fn long_vectors_match() {
-    if let Ok(path) = std::env::var("ICESTORE_VECTORS") {
-        check(&std::fs::read(path).unwrap());
-    }
+    let path = std::env::var("ICESTORE_VECTORS").expect("ICESTORE_VECTORS is not set");
+    check(&std::fs::read(path).unwrap());
 }
 
 fn machine(code: &[u8]) -> (Cpu, Memory) {
@@ -139,7 +140,8 @@ fn machine(code: &[u8]) -> (Cpu, Memory) {
 
 #[test]
 fn unknown_opcode_reports_rip_and_bytes() {
-    for code in [&[0x0F, 0x0B][..], &[0xD9, 0xC0], &[0x64, 0x8B, 0x03], &[0xC5, 0xF8, 0x77], &[0xCC]] {
+    for code in [&[0x0F, 0x0B][..], &[0xD9, 0xC0], &[0x64, 0x8B, 0x03], &[0xC5, 0xF8, 0x77], &[0xCC],
+        &[0x0F, 0xE7, 0x03], &[0x66, 0x0F, 0xE7, 0xC1], &[0x0F, 0x2B, 0xC1]] {
         let (mut cpu, mut mem) = machine(code);
         let Err(Stop::Unsupported { rip, bytes }) = cpu.step(&mut mem) else { panic!("{code:x?}") };
         assert_eq!((rip, &bytes[..code.len()], cpu.rip), (CODE, code, CODE));

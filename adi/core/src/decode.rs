@@ -608,9 +608,8 @@ impl Decoder<'_> {
         };
         match (self.pre, op) {
             (Plain | P66, 0x10 | 0x28) | (P66 | F3, 0x6F) => Ok(new(Op::VMov, 16, reg, m.rm)),
-            (Plain | P66, 0x11 | 0x29 | 0x2B | 0xE7) | (P66 | F3, 0x7F) => {
-                Ok(new(Op::VMov, 16, m.rm, reg))
-            }
+            (Plain | P66, 0x11 | 0x29) | (P66 | F3, 0x7F) => Ok(new(Op::VMov, 16, m.rm, reg)),
+            (Plain | P66, 0x2B) | (P66, 0xE7) if memory => Ok(new(Op::VMov, 16, m.rm, reg)),
             (F2 | F3, 0x10) => {
                 let n = if self.pre == F2 { 8 } else { 4 };
                 Ok(new(if memory { Op::VLoad } else { Op::VMerge }, n, reg, m.rm))

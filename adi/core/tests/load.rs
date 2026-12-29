@@ -1,10 +1,12 @@
-//! Checks against Apple's real file. Set ICESTORE_COREADI to its path; skipped otherwise.
+//! Checks against Apple's real file. Set ICESTORE_COREADI to its path and
+//! run `cargo test --release -- --include-ignored`.
 
 use adi_core::{macho, memory::Memory};
 
 #[test]
+#[ignore = "needs ICESTORE_COREADI"]
 fn loads_the_real_library() {
-    let Ok(path) = std::env::var("ICESTORE_COREADI") else { return };
+    let path = std::env::var("ICESTORE_COREADI").expect("ICESTORE_COREADI is not set");
     let file = std::fs::read(path).unwrap();
     let image = macho::Image::parse(&file).unwrap();
     assert_eq!(image.segments.len(), 3);

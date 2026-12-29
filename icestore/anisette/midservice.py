@@ -1,6 +1,7 @@
 """Apple's service that turns an invented Mac into one Apple accepts Anisette data from."""
 
 import base64
+import http.client
 import plistlib
 import ssl
 import urllib.error
@@ -62,14 +63,19 @@ def https_send(timeout: float = 30, plain: bool = False) -> Send:
             raise OSError("refusing an address without https")
         request = urllib.request.Request(url, body, headers, method=method)
         try:
-            reply = opener.open(request, timeout=timeout)
-        except urllib.error.HTTPError as e:
-            reply = e
-        with reply:
-            data = reply.read(MAX_REPLY + 1)
-            if len(data) > MAX_REPLY:
-                raise OSError("Apple's answer is too long")
-            return reply.status, dict(reply.headers), data
+            try:
+                reply = opener.open(request, timeout=timeout)
+            except urllib.error.HTTPError as e:
+                reply = e
+            with reply:
+                data = reply.read(MAX_REPLY + 1)
+        except (http.client.HTTPException, ValueError) as e:
+            raise OSError("broken answer: %r" % e) from e
+        if len(data) > MAX_REPLY:
+            raise OSError("the answer is too long")
+        if getattr(reply, "length", None):  # what is still missing
+            raise OSError("the answer was cut off")
+        return reply.status, dict(reply.headers), data
 
     return send
 
@@ -125,11 +131,12 @@ class MidService:
         }
         if body is not None:
             headers["X-Apple-I-Client-Time"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        http, reply_headers, data = self.send(method, url, headers, body)
+        status_code, reply_headers, data = self.send(method, url, headers, body)
         self.server_time = _date(reply_headers)
         try:
             answer = plistlib.loads(data)
-        except (plistlib.InvalidFileException, ExpatError, ValueError, OverflowError, AttributeError, IndexError):
+        except (plistlib.InvalidFileException, ExpatError, ValueError, OverflowError, AttributeError, LookupError,
+                RecursionError):
             answer = None
         if not isinstance(answer, dict):
             answer = None
@@ -137,9 +144,9 @@ class MidService:
         status = response.get("Status") if isinstance(response, dict) else None
         status = status if isinstance(status, dict) else {}
         code = status.get("ec", 0)
-        if http != 200 or code != 0 or answer is None:
+        if status_code != 200 or code != 0 or answer is None:
             message = status.get("em") or ("" if answer is not None else "unreadable answer")
-            raise AppleRefused(http, code if type(code) is int else 0, str(message)[:200], self.server_time)
+            raise AppleRefused(status_code, code if type(code) is int else 0, str(message)[:200], self.server_time)
         return answer
 
 
