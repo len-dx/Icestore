@@ -70,6 +70,13 @@ class AShellHost:
         Store(Path.home() / "Documents").write(name, data)
         return "%s in the Files app, under On My iPhone, a-Shell" % name
 
+    def interfaces(self) -> str:
+        try:
+            return self.run(["ifconfig"], 10).stdout.decode(errors="replace")
+        except (Stuck, OSError) as e:
+            log.line("ifconfig: %s" % e)
+            return ""
+
     def adi_runner(self, store: Store) -> "WasmRunner":
         return WasmRunner(self, store)
 

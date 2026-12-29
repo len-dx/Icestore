@@ -32,6 +32,9 @@ class Host(Protocol):
 
     def ios_version(self) -> tuple[int, ...] | None: ...
 
+    def interfaces(self) -> str:
+        """What `ifconfig` prints; empty when that is not known."""
+
 
 class Stuck(Exception):
     """A piece of work did not end in time. It may still be going on."""

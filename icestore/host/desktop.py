@@ -38,3 +38,6 @@ class DesktopHost:
 
     def ios_version(self) -> None:
         return None
+
+    def interfaces(self) -> str:
+        return ""
