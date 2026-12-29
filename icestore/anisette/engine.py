@@ -148,7 +148,7 @@ class Engine:
         except OSError as e:
             raise AdiError("files", "the work folder cannot be used: %s" % e) from e
         finally:
-            shutil.rmtree(folder, ignore_errors=True)
+            _remove(folder)
         try:
             store = _decoded(answer["store"])
         except (KeyError, ValueError, AttributeError, TypeError) as e:
@@ -162,9 +162,19 @@ class Engine:
         for folder in self.work.glob("adi-*"):
             try:
                 if time.time() - folder.stat().st_mtime > LEFTOVER_AGE:
-                    shutil.rmtree(folder, ignore_errors=True)
+                    _remove(folder)
             except OSError:
                 pass
+
+
+def _remove(folder: Path) -> None:
+    """Not shutil.rmtree, which can hang a-Shell. Work folders hold only files."""
+    try:
+        for path in folder.iterdir():
+            path.unlink(missing_ok=True)
+        folder.rmdir()
+    except OSError:
+        pass
 
 
 def _answer(path: Path) -> dict:

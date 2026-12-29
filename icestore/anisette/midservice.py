@@ -9,14 +9,14 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from pathlib import Path
+from importlib import resources
 from typing import Callable
 from xml.parsers.expat import ExpatError
 
 from .engine import Machine
 
 LOOKUP = "https://gsa.apple.com/grandslam/GsService2/lookup"
-CERTS = Path(__file__).with_name("certs")
+CERTS = ("AppleRootCA.cer", "AppleRootCA-G3.cer")
 MAX_REPLY = 4 << 20
 
 Send = Callable[[str, str, dict, bytes | None], tuple[int, dict, bytes]]
@@ -42,8 +42,9 @@ class Finish:
 def tls_context() -> ssl.SSLContext:
     """The system's certificate authorities and Apple's own, which gsa.apple.com uses."""
     context = ssl.create_default_context()
-    for path in sorted(CERTS.glob("*.cer")):
-        context.load_verify_locations(cadata=path.read_bytes())
+    folder = resources.files(__package__) / "certs"  # also works inside a .pyz
+    for name in CERTS:
+        context.load_verify_locations(cadata=(folder / name).read_bytes())
     return context
 
 
