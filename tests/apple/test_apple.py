@@ -1,4 +1,8 @@
+import gzip
 import json
+import plistlib
+import zlib
+from email.message import Message
 import shutil
 import subprocess
 import threading
@@ -16,7 +20,7 @@ from icestore.apple.errors import (AppleError, HeaderBug, IdentityRefused, Porta
 from icestore.apple.gsa import GrandSlam, NeedsCode, SignedIn, Way
 from icestore.apple.portal import Portal, clean
 from icestore.core import crypto, der, log, p12
-from icestore.core.net import NetError
+from icestore.core.net import NetError, Response
 from icestore.core.store import Store
 from icestore.core.tasks import Cancelled, UserError
 from icestore.core.types import BundleNeed
@@ -230,6 +234,42 @@ def test_damaged_account_files_are_ignored(store, gsa):
 @pytest.fixture
 def portal(accounts, gsa, apple):
     return Portal(apple, gsa.provider, accounts, accounts.current().id, sleep=lambda s: None)
+
+
+@pytest.mark.parametrize("encoding,pack", [
+    ("gzip", gzip.compress), ("", gzip.compress), ("deflate", zlib.compress),
+    ("identity", lambda b: b"\xef\xbb\xbf \n" + b),
+    ("", lambda b: plistlib.dumps(plistlib.loads(b), fmt=plistlib.FMT_BINARY)),
+])
+def test_team_reply_formats(portal, monkeypatch, encoding, pack):
+    headers = Message()
+    headers["Content-Encoding"] = encoding
+    data = pack(plistlib.dumps({"teams": [{"teamId": TEAM, "name": "Example"}]}))
+    monkeypatch.setattr(portal, "_send", lambda *args: Response(200, headers, data))
+    assert portal.teams()[0].id == TEAM
+
+
+@pytest.mark.parametrize("body,kind", [
+    (b"<html>private-value</html>", "HTML"),
+    (b'{"message":"private-value"}', "JSON"),
+    (b"", "empty"),
+    (gzip.compress(b"private-value")[:-3], "compressed"),
+    (b"<?xml version='1.0'?><plist>private-value", "XML"),
+])
+def test_unreadable_success_explains_format_privately(portal, monkeypatch, body, kind):
+    monkeypatch.setattr(portal, "_send", lambda *args: Response(200, Message(), body))
+    with pytest.raises(PortalError, match=kind) as exc:
+        portal.teams()
+    assert kind in log.tail(1)[0] and "listTeams" in log.tail(1)[0]
+    assert "private-value" not in str(exc.value) + log.tail(1)[0]
+
+
+def test_portal_limits_expanded_reply(portal, monkeypatch):
+    monkeypatch.setattr("icestore.apple.portal.MAX_REPLY", 50)
+    body = gzip.compress(plistlib.dumps({"teams": [], "padding": "x" * 1000}))
+    monkeypatch.setattr(portal, "_send", lambda *args: Response(200, Message(), body))
+    with pytest.raises(PortalError, match="too large"):
+        portal.teams()
 
 
 def test_request_shape(portal, apple):

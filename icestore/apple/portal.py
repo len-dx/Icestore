@@ -5,13 +5,14 @@ import plistlib
 import threading
 import time
 import uuid
+import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Callable
 
 from icestore.anisette.provider import Headers, Provider
 from icestore.core import log
-from icestore.core.net import Client, NetError
+from icestore.core.net import Client, NetError, Response
 
 from .accounts import Accounts
 from .errors import PortalError, SessionEnded, Throttled
@@ -183,10 +184,10 @@ class Portal:
                 values["teamId"] = team
             r = self._send("POST", url, plistlib.dumps(values),
                            {"Content-Type": "text/x-xml-plist", "Accept": "text/x-xml-plist"})
-            answer = _plist(r.body)
-            if answer is None or r.status >= 500:
+            if r.status >= 500:
                 raise PortalError(r.status, "Apple's developer service is not available now (HTTP %d). Try again later."
                                   % r.status)
+            answer = _portal_reply(endpoint, r)
             code = answer.get("resultCode", 0)
             if code:
                 text = _s(answer, "userString") or _s(answer, "resultString")
@@ -250,6 +251,45 @@ class Portal:
             if not self._recent or not 0 <= time.monotonic() - self._recent[0] < REUSE:
                 self._recent = time.monotonic(), self.provider.headers()
             return self._recent[1]
+
+
+def _portal_reply(endpoint: str, response: Response) -> dict:
+    """Keep the original byte limit after decompression. Never log response contents."""
+    data = response.body
+    encoding = response.headers.get("Content-Encoding", "").strip().lower()
+
+    def unreadable(kind: str) -> PortalError:
+        detail = "%s: HTTP %d, %s, %d bytes" % (endpoint, response.status, kind, len(response.body))
+        log.line("portal: " + detail)
+        return PortalError(response.status, "Icestore could not read Apple's developer response (%s)." % detail)
+
+    if data.startswith(b"\x1f\x8b") or encoding in ("gzip", "x-gzip", "deflate"):
+        decoder = zlib.decompressobj(47)
+        limit = MAX_REPLY * 4
+        try:
+            data = decoder.decompress(data, limit + 1)
+        except zlib.error:
+            raise unreadable("invalid compressed reply") from None
+        if len(data) > limit:
+            raise unreadable("expanded reply too large")
+        if not decoder.eof or decoder.unused_data:
+            raise unreadable("incomplete or unexpected compressed reply")
+    elif encoding not in ("", "identity"):
+        raise unreadable("unsupported compression")
+
+    data = data.lstrip().removeprefix(b"\xef\xbb\xbf").lstrip()
+    answer = _plist(data)
+    if answer is not None:
+        return answer
+    if not data:
+        raise unreadable("empty")
+    if data[:32].lower().startswith((b"<html", b"<!doctype html")):
+        raise unreadable("HTML")
+    if data.startswith((b"{", b"[")):
+        raise unreadable("JSON")
+    if data.startswith(b"<"):
+        raise unreadable("invalid XML property list")
+    raise unreadable("invalid binary property list" if data.startswith(b"bplist") else "unknown format")
 
 
 def clean(name: str) -> str:
