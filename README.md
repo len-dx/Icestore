@@ -7,18 +7,28 @@ on an iPhone. The native app still needs an Xcode build and simulator tests.
 
 ## Install with curl in a-Shell
 
-Use the full **a-Shell** app on iOS 17.4 or later. Run this in a-Shell:
+Use the full **a-Shell** app on iOS 17.4 or later. Run each command separately.
+First, download the file in a writable folder:
 
 ```sh
-curl -fSL --max-time 60 https://raw.githubusercontent.com/len-dx/Icestore/main/downloads/icestore.pyz -o ~/Documents/icestore.pyz && python3 ~/Documents/icestore.pyz
+curl -fL --max-time 60 -o icestore.pyz https://raw.githubusercontent.com/len-dx/Icestore/main/downloads/icestore.pyz
 ```
+
+Once the download finishes without errors, run this in the same folder:
+
+```sh
+python3 icestore.pyz
+```
+
+If curl says “No host part in the URL”, copy just the download command using
+the code block's copy button. Keep `https://raw.githubusercontent.com` together.
 
 **Manual install:** In Safari, download
 [icestore.pyz](https://raw.githubusercontent.com/len-dx/Icestore/main/downloads/icestore.pyz) and save it to
 **Files → On My iPhone → a-Shell**. Run `python3 ~/Documents/icestore.pyz`.
 
 Keep the window open. On subsequent launches, type `icestore`. Repeat the
-install command to update. Automatic updates are disabled.
+two commands to update. Automatic updates are disabled.
 
 ## First launch
 
