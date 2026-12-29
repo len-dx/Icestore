@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable, Literal, Protocol
 
+from icestore.core.tasks import UserError
+
 from .engine import AdiError, Engine, Machine
 from .midservice import AppleRefused, MidService
 
@@ -19,9 +21,9 @@ DAY = 86400
 MACHINES_PER_DAY = 5
 
 
-class AnisetteError(Exception):
+class AnisetteError(UserError):
     def __init__(self, reason: Reason, detail: str):
-        super().__init__(detail)
+        super().__init__(detail, "log")
         self.reason = reason
 
 
