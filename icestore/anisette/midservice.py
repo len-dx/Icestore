@@ -46,15 +46,23 @@ def tls_context() -> ssl.SSLContext:
     return context
 
 
-def https_send(timeout: float = 30) -> Send:
-    context = tls_context()
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The headers identify this device, so they go only to the address that was asked for."""
+
+    def redirect_request(self, *args):
+        return None
+
+
+def https_send(timeout: float = 30, plain: bool = False) -> Send:
+    """`plain` also allows http, for servers inside the home network."""
+    opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=tls_context()))
 
     def send(method: str, url: str, headers: dict, body: bytes | None) -> tuple[int, dict, bytes]:
-        if not url.startswith("https://"):
+        if not url.startswith(("https://", "http://") if plain else "https://"):
             raise OSError("refusing an address without https")
         request = urllib.request.Request(url, body, headers, method=method)
         try:
-            reply = urllib.request.urlopen(request, timeout=timeout, context=context)
+            reply = opener.open(request, timeout=timeout)
         except urllib.error.HTTPError as e:
             reply = e
         with reply:
