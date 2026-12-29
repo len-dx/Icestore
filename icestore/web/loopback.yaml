@@ -1,0 +1,12 @@
+# Icestore's loopback VPN for Clash Mi: what this device sends to 10.7.0.1 comes back to it.
+# No proxy: everything else goes out as usual.
+mode: rule
+proxies: []
+rules:
+  - MATCH,DIRECT
+tun:
+  enable: true
+  stack: gvisor
+  auto-route: true
+  loopback-address:
+    - 10.7.0.1

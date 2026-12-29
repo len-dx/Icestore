@@ -119,6 +119,7 @@ def serve(host, store: Store, before: Running) -> None:
     app = App(host, store)
     server = Server(app.api, store, before.port, before.key)
     url = server.start()
+    app.address = server.address
     try:
         store.write_json(RUNNING, {"port": server.port, "key": server.key})
         update.works(store)

@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 from icestore import __version__  # noqa: E402
 from icestore.core import crypto  # noqa: E402
 
-KINDS = {".py", ".cer", ".html", ".css", ".js", ".svg"}
+KINDS = {".py", ".cer", ".html", ".css", ".js", ".svg", ".yaml"}
 WASM = "icestore-adi.wasm"
 MIN_IOS = "17.4"
 START = b"import sys\n\nfrom icestore.__main__ import main\n\nsys.exit(main(sys.argv[1:]))\n"

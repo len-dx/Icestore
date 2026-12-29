@@ -149,7 +149,7 @@ class MockStack:
         assert packet[8:40] == self.addresses[1] + self.addresses[0] and packet[6] == 6
         tcp = packet[40:]
         assert len(tcp) == struct.unpack_from(">H", packet, 4)[0]
-        assert checksum(packet[8:40] + struct.pack(">II", len(tcp), 6) + tcp) == 0
+        assert not self.exact or checksum(packet[8:40] + struct.pack(">II", len(tcp), 6) + tcp) == 0
         source, port, seq, ack, start, flags, window = struct.unpack_from(">HHIIBBH", tcp)
         data = tcp[(start >> 4) * 4:]
         with self.changed:

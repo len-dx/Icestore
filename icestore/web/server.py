@@ -26,6 +26,7 @@ MAX_JSON = 1 << 20
 MAX_UPLOAD = 8 << 30
 CHUNK = 256 << 10
 UPLOADS = "uploads"
+LOOPBACK_FILE = "/loopback.yaml"  # for the VPN app: holds nothing secret and needs no key
 TYPES = {"html": "text/html; charset=utf-8", "css": "text/css; charset=utf-8",
          "js": "text/javascript; charset=utf-8", "svg": "image/svg+xml", "png": "image/png"}
 HEADERS = {
@@ -37,6 +38,10 @@ HEADERS = {
                                "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; "
                                "frame-ancestors 'none'",
 }
+
+
+def loopback_profile() -> bytes:
+    return (resources.files(__package__) / LOOPBACK_FILE[1:]).read_bytes()
 
 
 class Server:
@@ -55,8 +60,12 @@ class Server:
         log.secret(self.key)
 
     @property
+    def address(self) -> str:
+        return "http://127.0.0.1:%d" % self.port
+
+    @property
     def url(self) -> str:
-        return "http://127.0.0.1:%d/%s/" % (self.port, self.key)
+        return "%s/%s/" % (self.address, self.key)
 
     def start(self) -> str:
         if (folder := self.store.path(UPLOADS)).is_dir():
@@ -168,6 +177,8 @@ class _Handler(BaseHTTPRequestHandler):
         if self.headers.get_all("Host") != [home]:
             raise _Refused(403)
         url = urlsplit(self.path)
+        if url.path == LOOPBACK_FILE and self.command == "GET":
+            return self._send_bytes(200, loopback_profile(), "application/yaml")
         _, key, *rest = url.path.split("/", 2) + [""]
         if not hmac.compare_digest(key.encode(), owner.key.encode()):
             raise _Refused(404)

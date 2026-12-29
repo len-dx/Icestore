@@ -1,6 +1,7 @@
 // The three tabs.
 
 import { api, state } from "./state.js";
+import { deviceRows, setupRows } from "./setup.js";
 import { showLog, startTask } from "./tasks.js";
 import { button, el, fileButton, icon, row } from "./ui.js";
 
@@ -50,14 +51,12 @@ registerView("apps", (now) => {
       await api("POST", `interrupted/${t.id}/forget`, {});
       await state.refresh();
     }, "plain")));
-  const steps = now.setup.map((s) => row(s.name, s.text,
-    s.done ? el("span", { class: "good" }, "Done") : button(s.button, () => startTask(s.start))));
   return [
     left.length ? el("ul", { class: "rows" }, left) : null,
     now.setup.every((s) => s.done)
       ? el("p", {}, "Setup is done. Signing and installing apps are not part of this version yet.")
       : el("p", {}, "Set up Icestore first. You do this once."),
-    el("ul", { class: "rows" }, steps),
+    setupRows(now),
   ];
 });
 
@@ -76,6 +75,8 @@ registerView("settings", (now) => [
     now.accounts.length ? row("Certificate", "Share it with another sideloading tool, so that neither replaces the other's.",
       button("Export", () => startTask("certificates/export"), "plain"),
       fileButton("Import", (file) => startTask("certificates/import", file))) : null),
+  el("h2", {}, "This device"),
+  deviceRows(now),
   el("h2", {}, "Anisette"),
   el("p", { class: "soft" }, "Apple wants proof that a sign-in comes from a real machine."),
   el("ul", { class: "rows" },
@@ -92,6 +93,7 @@ registerView("settings", (now) => [
 for (const [name, label] of Object.entries(TABS)) {
   tabs.append(el("button", { type: "button", "data-tab": name, click: () => select(name) }, icon(name), label));
 }
+addEventListener("tab", (e) => select(e.detail));
 draw(null);
 state.subscribe(draw);
 state.refresh();

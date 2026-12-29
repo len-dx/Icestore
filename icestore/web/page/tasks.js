@@ -13,6 +13,10 @@ let shown = ""; // what the sheet was drawn from
 const ACTIONS = {
   log: () => button("Show log", showLog, "plain"),
   signin: () => button("Sign in", () => startTask("signin")),
+  setup: () => button("Open Settings", async () => {
+    close();
+    dispatchEvent(new CustomEvent("tab", { detail: "settings" }));
+  }, "plain"),
 };
 
 const title = (text) => el("h2", { id: "sheet-title" }, text);

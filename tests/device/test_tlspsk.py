@@ -40,7 +40,7 @@ def talk(pair, server):
     try:
         return connect(a, PSK), result, t
     except TlsError:
-        a.close()  # the server need not wait any longer
+        a.shutdown(socket.SHUT_RDWR)  # the server need not wait any longer
         raise
     finally:
         t.join(10)

@@ -1,4 +1,5 @@
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -23,17 +24,35 @@ def browser():
         b.close()
 
 
+# What iOS has and this WebKit does not.
+PICTURE = """
+window.calls = [];
+let mode = "inline";
+const video = HTMLVideoElement.prototype;
+Object.defineProperty(video, "webkitPresentationMode", { get: () => mode, configurable: true });
+Object.defineProperty(video, "srcObject", { set() {}, get: () => null, configurable: true });
+video.webkitSupportsPresentationMode = () => true;
+video.webkitSetPresentationMode = (m) => { mode = m; calls.push([m, !!window.tapping]); };
+video.play = async () => { calls.push(["play", !!window.tapping]); };
+video.pause = () => { calls.push(["pause", false]); };
+addEventListener("click", () => { window.tapping = true; }, true);
+addEventListener("click", () => { window.tapping = false; });
+"""
+
+
 class Rig:
     def __init__(self, store, browser):
         self.tasks = Tasks(store)
-        self.more = {"version": "1.2.3", "accounts": [], "anisette": {"registered": False, "server": ""}, "setup": [
-            {"name": "Apple's library", "text": "Needed for signing in.", "done": False, "button": "Download",
+        self.more = {"version": "1.2.3", "accounts": [], "anisette": {"registered": False, "server": ""},
+                     "device": {"paired": False, "name": "", "ios": "", "vpn": False, "can_pair": True, "pairing": None},
+                     "setup": [{"id": "library", "name": "Apple's library", "text": "Needed for signing in.", "done": False, "button": "Download",
              "start": "anisette/setup"}]}
         self.work = lambda t: {"text": "All good"}
         api = Api(self.tasks, lambda: self.more)
         api.route("POST", "anisette/setup")(lambda r: self.tasks.start("setup", {}, self.work).public())
         self.server = Server(api, store)
         self.context = browser.new_context(viewport={"width": 320, "height": 640}, has_touch=True)
+        self.context.add_init_script(PICTURE)
         self.page = self.context.new_page()
         self.problems = []
         self.page.on("console", lambda m: self.problems.append(m.text) if m.type in ("error", "warning") else None)
@@ -178,3 +197,50 @@ def test_no_innerHTML_in_sources():
         text = path.read_text(encoding="utf-8")
         assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(", text), path.name
         assert not re.search(r"(src|href|url\()\s*=?\s*[\"']?(https?:)?//", text), path.name
+
+
+@pytest.fixture
+def pairing(rig):
+    rig.more["setup"] = [{"id": "pairing", "name": "Pairing", "text": "x", "done": False, "button": "Pair", "start": "pair"}]
+    rig.server.api.route("POST", "pair")(lambda r: rig.tasks.start("pair", {}, pair_until_stopped).public())
+    return rig
+
+
+def pair_until_stopped(t):
+    t.step("pair", "Open Settings")
+    while True:
+        time.sleep(0.05)
+        t.check()
+
+
+def test_pip_requested_before_play_in_same_tap(pairing):
+    p = pairing.page
+    p.get_by_role("button", name="Pair", exact=True).click()
+    expect(p.get_by_role("heading", name="Open Settings")).to_be_visible()
+    assert p.evaluate("calls.slice(0, 2)") == [["picture-in-picture", True], ["play", True]]
+    pairing.more["device"]["pairing"] = {"state": "code", "code": "123456"}
+    time.sleep(1.5)
+    pairing.more["device"]["pairing"] = None
+    pairing.tasks.active()[0].cancel()
+    p.wait_for_function("calls.at(-1)[0] === 'inline' && calls.at(-2)[0] === 'pause'", timeout=9000)
+    box = p.evaluate("(({ display, visibility }) => [display, visibility])(getComputedStyle(document.querySelector('video')))")
+    assert box[0] != "none" and box[1] == "visible" and pairing.problems == []
+
+
+def test_ios_26_offers_file_only(pairing):
+    p = pairing.page
+    expect(p.get_by_role("button", name="Use a file")).to_be_visible()
+    pairing.more["device"]["can_pair"] = False
+    expect(p.get_by_role("button", name="Choose the file")).to_be_visible()
+    assert p.get_by_role("button", name="Pair", exact=True).count() == 0
+
+
+def test_setup_problem_leads_to_settings(pairing):
+    def work(t):
+        raise UserError("The loopback VPN is off.", "setup")
+    pairing.server.api.routes[-1].call = lambda r: pairing.tasks.start("pair", {}, work).public()
+    p = pairing.page
+    p.get_by_role("button", name="Pair", exact=True).click()
+    p.get_by_role("button", name="Open Settings").click()
+    expect(p.get_by_role("heading", name="This device")).to_be_visible()
+    expect(p.get_by_text("Loopback VPN", exact=True)).to_be_visible()

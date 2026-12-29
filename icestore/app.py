@@ -17,12 +17,14 @@ from .core.net import Client
 from .core.store import Store
 from .core.tasks import Button, Cancelled, Field, Question, Task, Tasks, UserError
 from .host import Host
+from .thisdevice import DevicePart
 from .web.api import Api
 
 IDENTITY = "anisette.json"
 REMOTE_IDENTITY = "anisette-remote.json"
 SETTINGS = "settings.json"
-RESTARTABLE = ("setup", "anisette", "anisette-source", "signin", "signout", "export", "import")
+RESTARTABLE = ("setup", "anisette", "anisette-source", "signin", "signout", "export", "import",
+               "vpn", "pair", "pairing-import", "pairing-export", "check")
 NEW_CODE_AFTER = 90  # seconds; Apple's codes change every 30 to 60
 
 
@@ -49,6 +51,8 @@ class App:
         self.client = client or Client("Icestore/" + __version__)
         self.tasks = Tasks(store)
         self.stopping = threading.Event()
+        self.ios = host.ios_version()
+        self.address = ""  # where the page's server is, once it runs
         saved = store.read_json(SETTINGS, {})
         self.settings: dict = saved if isinstance(saved, dict) else {}
         self.anisette = self._make_provider()
@@ -67,12 +71,14 @@ class App:
         self.api.route("POST", "log/copy")(lambda r: {"copied": host.copy("\n".join(log.tail()))})
         self.api.route("POST", "stop")(lambda r: self.stopping.set())
         self.account = AccountPart(self)
+        self.device = DevicePart(self)
         log.line("Icestore %s, %s %s, iOS %s, Python %s" % (
-            __version__, host.name, host.version, ".".join(map(str, host.ios_version() or ("?",))),
+            __version__, host.name, host.version, ".".join(map(str, self.ios or ("?",))),
             platform.python_version()))
 
     def state(self) -> dict:
         return {"version": __version__, "setup": self.setup_state(), "accounts": self.account.state(),
+                "device": self.device.state(),
                 "anisette": {"registered": self._registered, "server": self._server}}
 
     def set(self, name: str, value) -> None:
@@ -128,14 +134,14 @@ class App:
 
     def setup_state(self) -> list[dict]:
         library = [] if self._server else [
-            {"name": "Apple's library", "text": "Proves to Apple that a sign-in comes from a real machine.",
+            {"id": "library", "name": "Apple's library", "text": "Proves to Apple that a sign-in comes from a real machine.",
              "done": self._library, "button": "Download", "start": "anisette/setup"}]
         return library + [
-            {"name": "This device", "text": "Registers it with Apple. No Apple ID is used.",
+            {"id": "register", "name": "This device", "text": "Registers it with Apple. No Apple ID is used.",
              "done": self._registered, "button": "Register", "start": "anisette/test"},
-            {"name": "Apple ID", "text": "Signs your apps. A free one is enough.",
+            {"id": "signin", "name": "Apple ID", "text": "Signs your apps. A free one is enough.",
              "done": bool(self.account.accounts.list()), "button": "Sign in", "start": "signin"},
-        ]
+        ] + self.device.setup_state()
 
     def get_library(self, task: Task) -> dict:
         """Asks before the first download."""

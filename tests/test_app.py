@@ -33,6 +33,9 @@ class FakeHost:
     def ios_version(self):
         return (27, 0)
 
+    def interfaces(self):
+        return ""
+
 
 class FakeClient:
     def __init__(self):

@@ -13,7 +13,7 @@ dev = ["pytest", "playwright", "unicorn", "capstone"]
 include = ["icestore*"]
 
 [tool.setuptools.package-data]
-icestore = ["core/certs/*.cer", "web/page/*"]
+icestore = ["core/certs/*.cer", "web/page/*", "web/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

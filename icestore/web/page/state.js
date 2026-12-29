@@ -8,6 +8,7 @@ let current = null;
 let text = "";
 let failures = 0;
 let timer;
+let awake = false; // goes on asking behind other apps
 
 export async function api(method, path, body) {
   let reply;
@@ -47,7 +48,7 @@ async function refresh() {
     }
   }
   clearTimeout(timer);
-  if (!document.hidden) timer = setTimeout(refresh, current?.tasks.some(running) ? 250 : 1000);
+  if (!document.hidden || awake) timer = setTimeout(refresh, current?.tasks.some(running) ? 250 : 1000);
 }
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
@@ -55,6 +56,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 export const state = {
   get now() { return current; },
   refresh,
+  stayAwake(on) { awake = on; },
   // Calls f(state) now, if there is one, and after every change.
   subscribe(f) {
     listeners.add(f);
