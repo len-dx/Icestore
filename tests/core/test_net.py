@@ -39,6 +39,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         s = self.server
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))  # what stays unread resets the connection
         s.seen.append((self.command, self.path, dict(self.headers)))
         if self.path in s.moves:
             status, place = s.moves[self.path]

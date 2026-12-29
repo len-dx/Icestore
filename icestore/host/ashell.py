@@ -14,6 +14,7 @@ from icestore.anisette.engine import AdiError
 from icestore.core import log
 from icestore.core.store import StorageFull, Store
 
+from .awake import Sound
 from .base import WASM, MainThread, Stuck, built
 
 INTERPRETERS = ("wasm3", "wasmkit", "wasm")
@@ -38,6 +39,7 @@ class AShellHost:
         self.version = os.environ.get("APPVERSION") or os.environ.get("TERM_PROGRAM_VERSION") or ""
         self.data_dir = Path.home() / "Documents" / ".icestore"
         self.main = MainThread()
+        self._sound = Sound()
 
     def run(self, args: list[str], timeout: float, data: bytes | None = None,
             folder: Path | None = None) -> subprocess.CompletedProcess:
@@ -75,6 +77,9 @@ class AShellHost:
         """For Shortcuts' Execute Long Command: iOS ends one that reports nothing."""
         words = re.sub(r"[^\w .,:%-]+", " ", text).split()[:20]
         return self._works(["progress", "%d/%d" % (done, total), *words])
+
+    def keep_running(self, on: bool) -> None:
+        self._sound.play(on)
 
     def interfaces(self) -> str:
         try:

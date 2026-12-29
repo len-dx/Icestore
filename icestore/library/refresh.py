@@ -13,11 +13,11 @@ from icestore.core.tasks import Button, Cancelled, DeviceError, Question, Task, 
 from icestore.core.types import BundleNeed
 from icestore.device import apps
 from icestore.device.apps import DeviceApp
-from icestore.sign import signer
 from icestore.sign.ipa import Ipa, peek
 from icestore.sign.profile import read as read_profile
 
 from . import options as choices
+from . import partners
 from .connection import Connection
 from .install import Developer, Given, deliver, enough_space, forget, keep_icon, make, plain, provided
 from .registry import Installed
@@ -135,7 +135,8 @@ def _renew(app: "App", task: Task, developer: Developer, old: Installed,
         a.ipa = newer(a)
         path, options = shelf.path(a.ipa), choices.build(a.options, shelf)
         with Ipa(path) as ipa:
-            a.needs, a.original = [asdict(n) for n in signer.needs(ipa, options)], ipa.main.identifier
+            a.needs, a.original = [asdict(n) for n in partners.needs(ipa, options)], ipa.main.identifier
+            a.kind = p.kind if (p := partners.find(ipa)) else ""
         if not a.options.get("icon"):
             a.icon = app.library.hold(keep_icon(app, peek(path).icon))
     given = developer.get([BundleNeed(**n) for n in a.needs], a.options.get("single_app_id") is not False, a.identifier,

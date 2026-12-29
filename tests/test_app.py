@@ -33,6 +33,9 @@ class FakeHost:
     def ios_version(self):
         return (27, 0)
 
+    def keep_running(self, on):
+        self.kept = on
+
     def interfaces(self):
         return ""
 

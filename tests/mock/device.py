@@ -27,6 +27,13 @@ NAMES = ["com.apple.afc.shim.remote", "com.apple.mobile.installation_proxy.shim.
          "com.apple.mobile.house_arrest.shim.remote", "com.apple.misagent.shim.remote",
          "com.apple.mobile.lockdown.remote.trusted"]
 
+CRYPTEXD, LAUNCHER, DEBUGGER, MOUNTER = MORE = [
+    "com.apple.security.cryptexd.remote", "com.apple.coredevice.appservice",
+    "com.apple.internal.dt.remote.debugproxy", "com.apple.mobile.mobile_image_mounter.shim.remote"]
+ALL = NAMES + MORE
+ECID = 0x11223344556677
+NONCE = bytes(range(32))
+
 
 class MockDevice:
     def __init__(self, **stack):
@@ -44,6 +51,14 @@ class MockDevice:
         self.apps = {}             # identifier -> what iOS lists
         self.profiles = {}         # uuid -> data
         self.developer_mode = True
+        self.image = None          # what was installed as the developer image: name -> content
+        self.refuse_image = 0      # that many times
+        self.nonce = NONCE
+        self.launched = []         # identifier, whether stopped, arguments
+        self.gdb = []              # what the debugger was told
+        self.memory = {}           # of the debugged app
+        self.stops = queue.SimpleQueue()  # what the debugged app does: answers of the debugger
+        self.debuggable = True
         self.log = []              # what was asked of the device, in order
         self.on_install = None     # function(package path): None to say nothing, or the answers
         self.checkin_error = None
@@ -143,7 +158,9 @@ class MockDevice:
         writer.write(answer[:5])
         writer.write(answer[5:])
         out = queue.SimpleQueue()
-        ports = {RSD: self._rsd} | {RSD + 1 + i: (lambda c, n=n: self._shim(c, n)) for i, n in enumerate(NAMES)}
+        own = {CRYPTEXD: self._cryptexd, LAUNCHER: self._launcher, DEBUGGER: self._debugger}
+        ports = {RSD: self._rsd} | {RSD + 1 + i: own.get(n) or (lambda c, n=n: self._shim(c, n))
+                                    for i, n in enumerate(ALL)}
         stack = MockStack(*(socket.inet_pton(socket.AF_INET6, a) for a in (IT, US)), out.put, ports, exact=False,
                           **self.stack_options)
         self.stacks.append(stack)
@@ -171,7 +188,7 @@ class MockDevice:
         assert hello["MessageType"] == "Handshake" and isinstance(hello["UUID"], uuid.UUID)
         self.host_ids.append(hello["UUID"])
         x.send({"MessageType": "Handshake", "Properties": self.properties,
-                "Services": {n: {"Port": str(RSD + 1 + i)} for i, n in enumerate(NAMES) if n in self.services}})
+                "Services": {n: {"Port": str(RSD + 1 + i)} for i, n in enumerate(ALL) if n in self.services}})
         c.read_exact(1 << 30)
 
     def _shim(self, c, name):
@@ -200,9 +217,136 @@ class MockDevice:
             self._afc(c, asked["Identifier"] + "/")
         elif name == NAMES[3]:
             self._misagent(receive(), send)
+        elif name == MOUNTER:
+            self._mounter(c, receive, send)
         else:
             asked = receive()
-            send({"Value": self.developer_mode} if asked["Key"] == "DeveloperModeStatus" else {})
+            send({k: v for k, v in {"Value": {"DeveloperModeStatus": self.developer_mode,
+                                              "UniqueChipID": ECID}.get(asked["Key"])}.items() if v is not None})
+
+    # developer services
+
+    def restart(self):
+        """The image is gone, and the next one needs another nonce."""
+        self.image, self.nonce = None, bytes(reversed(self.nonce))
+        self.services = [n for n in self.services if n not in (LAUNCHER, DEBUGGER)]
+        self.drop()
+
+    def _take_image(self, files):
+        """What is wrong, or None."""
+        if self.refuse_image:
+            self.refuse_image -= 1
+            return "the ticket is not valid"
+        self.image = files
+        self.services += [LAUNCHER, DEBUGGER]
+
+    def _cryptexd(self, c):
+        x = MockXpc(c)
+        asked = x.receive()
+        routine, argv = asked["routine"], asked["argv"]
+        self.log.append(routine)
+        if routine == "copy-installed":
+            answer = {"remote-cryptex-array": [{"remote-cryptex-identifier": "com.apple.MobileAsset.DDI"}] if self.image
+                      else []}
+        elif routine == "read-personalization-id":
+            answer = {"img4_chip_chip": 0x8150, "img4_chip_ecid": ECID, "img4_chip_cpro": True}
+        elif routine == "get-nonce":
+            assert argv == {"nonce-domain-handle": 3}
+            answer = {"nonce": b"\1\0" + self.nonce + bytes(16) + struct.pack("<I", len(self.nonce))}
+        else:
+            assert routine == "install" and argv["cryptex1-properties"]["Cryptex1,NonceDomain"] == 3
+            wanted = {k: v for k, v in argv.items() if isinstance(v, xpc.File)}
+            while len(x.files) < len(wanted):
+                x.pump()
+            files = {}
+            for name, f in wanted.items():
+                data = next(d for d in x.files.values() if struct.unpack_from("<Q", d, 16)[0] == f.id)[24:]
+                assert len(data) == f.size
+                files[name] = data
+            if problem := self._take_image(files):
+                x.send({"cferr": {"cferr_userinfo": {"NSLocalizedDescription": problem}}})
+                c.read_exact(1 << 30)
+            answer = {}
+        x.send({"error": 0, "argv": answer})
+        c.read_exact(1 << 30)
+
+    def _mounter(self, c, receive, send):
+        asked = receive()
+        command = asked["Command"]
+        self.log.append(command)
+        if command == "LookupImage":
+            send({"ImageSignature": [b"x"]} if self.image else {"Status": "Complete"})
+        elif command == "CopyDevices":
+            send({"EntryList": []})
+        elif command == "QueryPersonalizationIdentifiers":
+            send({"PersonalizationIdentifiers": {"ChipID": 0x8150, "BoardId": 12, "Ap,Extra": 5}})
+        elif command == "QueryNonce":
+            send({"PersonalizationNonce": self.nonce})
+        else:
+            assert command == "ReceiveBytes"
+            send({"Status": "ReceiveBytesAck"})
+            data = c.read_exact(asked["ImageSize"])
+            send({"Status": "Complete"})
+            last = receive()
+            assert last["Command"] == "MountImage" and last["ImageSignature"] == asked["ImageSignature"]
+            problem = self._take_image({"image": data, "trustcache": last["ImageTrustCache"], "im4m": last["ImageSignature"]})
+            send({"Error": "MountFailed", "DetailedError": problem} if problem else {"Status": "Complete"})
+
+    def _launcher(self, c):
+        x = MockXpc(c)
+        asked = x.receive()["CoreDevice.input"]
+        identifier, options = asked["applicationSpecifier"]["bundleIdentifier"]["_0"], asked["options"]
+        self.launched.append((identifier, options["startStopped"], options["arguments"]))
+        if identifier in self.apps:
+            x.send({"CoreDevice.output": {"processToken": {"processIdentifier": 4000 + len(self.launched)}}})
+        else:
+            x.send({"CoreDevice.error": {"NSLocalizedDescription": "The operation failed.", "userInfo": {
+                "NSUnderlyingError": {"NSLocalizedDescription": "The app is unknown."}}}})
+        c.read_exact(1 << 30)
+
+    def asks(self, number, pc=0x100000000, thread="1f03", **registers):
+        """The app comes to `brk #number`, with these registers (x0=...)."""
+        self.memory[pc] = (0xD4200000 | number << 5).to_bytes(4, "little")
+        self.stops_with(5, pc, thread, **registers)
+
+    def stops_with(self, signal, pc, thread="1f03", **registers):
+        values = {32: pc, **{int(k[1:]): v for k, v in registers.items()}}
+        self.stops.put("T%02xthread:%s;%sreason:exception;" % (signal, thread, "".join(
+            "%02x:%s;" % (n, v.to_bytes(8, "little").hex()) for n, v in values.items())))
+
+    def _debugger(self, c):
+        quiet = False
+
+        def answer(text):
+            data = text.encode()
+            c.write((b"" if quiet else b"+") + b"$%s#%02x" % (data, sum(data) & 0xFF))
+        while True:
+            while (b := c.read_exact(1)) != b"$":
+                assert b == b"+"
+            data = b""
+            while (b := c.read_exact(1)) != b"#":
+                data += b
+            assert int(c.read_exact(2), 16) == sum(data) & 0xFF
+            text = data.decode()
+            self.gdb.append(text)
+            if text == "QStartNoAckMode":
+                answer("OK")
+                quiet = True
+            elif text.startswith("vAttach;"):
+                answer("T11thread:1f03;20:0000000001000000;" if self.debuggable else "E96")
+            elif text == "c" or text.startswith("vCont;C"):
+                if (stop := self.stops.get()) == "gone":
+                    raise EOFError
+                answer(stop)
+            elif text[0] == "m":
+                at = int(text[1:].split(",")[0], 16)
+                answer(self.memory[at].hex() if at in self.memory else "E08")
+            elif text.startswith("_M"):
+                answer("200000000")
+            elif text[0] in "MPDQ":
+                answer("OK")
+            else:
+                answer("")
 
     def _afc(self, c, root):
         handles = {}
@@ -221,7 +365,8 @@ class MockDevice:
                 self.folders.add(path)
                 status()
             elif action == 3:
-                names = [p[len(path) + 1:] for p in self.files if p.startswith(path + "/")]
+                names = sorted({p[len(path) + 1:].split("/")[0] for p in [*self.files, *self.folders]
+                                if p.startswith(path + "/")})
                 if names or path in self.folders:
                     answer(2, "\0".join([".", "..", *names, ""]).encode())
                 else:

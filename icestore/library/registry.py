@@ -33,6 +33,7 @@ class Installed:
     signer: str = ""                                     # as iOS names it
     installed_at: float = 0
     released: float = 0                                  # the date the source gives this version
+    kind: str = ""                                       # see partners.py
     more: dict = field(default_factory=dict)             # what a newer version of Icestore wrote
 
     def files(self) -> set[str]:

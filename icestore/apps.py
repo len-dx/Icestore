@@ -9,8 +9,8 @@ from urllib.parse import urlsplit
 
 from .core import log
 from .core.net import NetError
-from .core.tasks import Button, Cancelled, Question, Task, UserError
-from .library import install, options, refresh
+from .core.tasks import Button, Cancelled, DeviceError, Question, Task, UserError
+from .library import install, livecontainer, options, partners, refresh
 from .library.catalog import links
 from .library.registry import Installed, Registry
 from .library.shelf import Shelf
@@ -24,6 +24,12 @@ if TYPE_CHECKING:
 DOWNLOADS = "downloads"
 MAX_PART = 200 << 20  # an added library or an icon
 RESUMED = ("install", "refresh", "update")
+PAIRING = "has_pairing"  # in Installed.more
+# What can be done with one app, by route: the task's kind and its work.
+ACTIONS = {"jit": ("jit", lambda app, task, a: app.jit.open(task, a)),
+           "guests": ("guests", livecontainer.open_guest),
+           "certificate": ("give-certificate", livecontainer.give_certificate),
+           "pairing": ("give-pairing", partners.give_pairing)}
 
 
 class LibraryPart:
@@ -42,6 +48,8 @@ class LibraryPart:
         api("POST", "apps/{id}/change")(self._change)
         api("POST", "apps/{id}/remove")(lambda r: app.tasks.start(
             "remove", {}, lambda t: refresh.remove(app, t, self._app(r).identifier)).public())
+        for name, (kind, work) in ACTIONS.items():
+            api("POST", "apps/{id}/" + name)(lambda r, kind=kind, work=work: self.act(self._app(r), kind, work).public())
         api("GET", "apps/{id}/icon")(self._icon)
         api("POST", "interrupted/{id}/resume")(self._resume)
         api("POST", "storage/clean")(lambda r: app.tasks.start("clean", {}, self._clean).public())
@@ -53,7 +61,8 @@ class LibraryPart:
         return {"list": [{
             "id": a.identifier, "original": a.original, "name": a.name, "version": a.version, "expires": a.expires,
             "icon": bool(a.icon), "account": accounts.get(a.account_id, "") if len(accounts) > 1 else "",
-            "file": bool(self.shelf.path(a.ipa))}
+            "file": bool(self.shelf.path(a.ipa)), "actions": _actions(a),
+            "note": "LiveContainer has an older certificate. Give it the new one." if livecontainer.outdated(a) else ""}
             for a in self.registry.all()], "storage": self.shelf.size(), "damaged": self.registry.damaged}
 
     def tidy(self) -> None:
@@ -153,6 +162,15 @@ class LibraryPart:
         """For the command: the file stays where it is."""
         return self.install(self.hold(self.shelf.add(path, path.name, move=False)))
 
+    def act(self, a: Installed, kind: str, work) -> Task:
+        return self.app.tasks.start(kind, {}, lambda t: work(self.app, t, a))
+
+    def jit(self, identifier: str) -> Task:
+        a = self.registry.get(identifier)
+        if not a:
+            raise UserError("Icestore has not installed an app with the identifier %s." % identifier)
+        return self.act(a, *ACTIONS["jit"])
+
     def refresh(self, identifiers) -> Task:
         ids = [i for i in identifiers if isinstance(i, str)] if isinstance(identifiers, list) else None
         return self.app.tasks.start("refresh", {"ids": ids}, self.refresh_work)
@@ -170,12 +188,27 @@ class LibraryPart:
                 args["ipa"] = self.download(task, args["url"], args.get("promised"))
             if "options" not in args:
                 self._choose(task)
-            return install.run(self.app, task)
+            done = install.run(self.app, task)
+            self._offer(task, done["installed"])
+            return done
         finally:
             with self._lock:
                 self._loose -= _files(args)
             args.clear()  # so that tidy does not take its files for used ones
             self.tidy()
+
+    def _offer(self, task: Task, identifier: str) -> None:
+        """What some apps need next. The app is installed whatever comes of it."""
+        a = self.registry.get(identifier)
+        partner = partners.of(a) if a else None
+        if not self.app.page or not partner or not partner.pairing or a.more.get(PAIRING):
+            return
+        try:
+            partners.give_pairing(self.app, task, a)
+            a.more[PAIRING] = True
+            self.registry.put(a)
+        except (Cancelled, UserError, DeviceError) as e:
+            log.line("install: no pairing file for %s: %s" % (identifier, type(e).__name__))
 
     def _choose(self, task: Task) -> None:
         args = task.args
@@ -239,6 +272,17 @@ class LibraryPart:
         self.app.tasks.forget(saved["id"])
         log.line("%s: goes on after %s" % (saved["kind"], saved["stage"]))
         return task.public()
+
+
+def _actions(a: Installed) -> list[dict]:
+    """The buttons of an app, by route."""
+    p = partners.of(a)
+    found = [("jit", "Open with JIT")]
+    if p and p.hosts:
+        found += [("guests", "Open an app inside"), ("certificate", "Give it the certificate")]
+    if p and p.pairing:
+        found.append(("pairing", "Give it the pairing file"))
+    return [{"do": do, "label": label} for do, label in found]
 
 
 def _agree(task: Task, url: str) -> None:

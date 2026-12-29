@@ -203,7 +203,9 @@ async function showApp(source, id) {
     best ? el("p", {}, [`Version ${best.version}`, about(best)].filter(Boolean).join(", ")) :
       el("p", { class: "bad" }, "No version of this app works with this device's iOS."),
     el("div", { class: "actions top" }, best ? button(label, newer ? () => startTask("update", { ids: [newer.id] }) :
-      install(a.best)) : null),
+      install(a.best)) : null,
+    best && a.livecontainer ? button("Open in LiveContainer", () =>
+      api("POST", "store/livecontainer", { source, id, version: a.best }), "plain") : null),
     a.screenshots.length ? el("div", { class: "shots", tabindex: "0", role: "group", "aria-label": "Screenshots" },
       a.screenshots.map((s) => picture(s, "shot"))) : null,
     a.description ? el("p", { class: "text" }, a.description) : null,

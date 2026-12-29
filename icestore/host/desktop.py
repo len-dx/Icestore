@@ -42,5 +42,8 @@ class DesktopHost:
     def ios_version(self) -> None:
         return None
 
+    def keep_running(self, on: bool) -> None:
+        pass
+
     def interfaces(self) -> str:
         return ""

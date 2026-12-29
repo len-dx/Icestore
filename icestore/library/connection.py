@@ -40,6 +40,11 @@ class Connection:
             self._session.close()
             self._session = None
 
+    def hand_over(self) -> Session:
+        """The session outlives the task: whoever takes it closes it."""
+        session, self._session = self._session, None
+        return session
+
     def for_apple(self) -> None:
         """Returns once there is a way to the internet, as far as that can be told."""
         while not self._online():

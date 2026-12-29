@@ -6,10 +6,10 @@ from typing import TYPE_CHECKING
 
 from .core.net import NetError
 from .core.tasks import Button, Cancelled, Question, Task, UserError
-from .library import refresh, updates
+from .library import livecontainer, refresh, updates
 from .library.catalog import Catalog, Listing, links, source_id
 from .library.registry import Installed
-from .library.source import BadSource
+from .library.source import BadSource, StoreApp, Version
 from .library.updates import Update
 from .web.api import File, Missing, Request
 
@@ -33,6 +33,7 @@ class StorePart:
             {**asdict(n), "source": s.id, "source_name": s.name, "known": bool(self.catalog.app(s.id, n.app))}
             for n, s in self.catalog.news()])
         api("POST", "store/install")(self._install)
+        api("POST", "store/livecontainer")(self._to_livecontainer)
         api("POST", "sources")(lambda r: self.add(str(r.json.get("text") or "")).public())
         api("POST", "sources/refresh")(lambda r: self.catalog.start_refresh(0 if r.json.get("now") else STALE))
         api("POST", "sources/{id}/enable")(lambda r: self.catalog.enable(r.params["id"], r.json.get("on") is True))
@@ -80,6 +81,7 @@ class StorePart:
                 "category": app.category, "screenshots": app.screenshots, "permissions": app.permissions,
                 "best": app.versions.index(best) if best else None,
                 "installed": there[0].version if there else "",
+                "livecontainer": bool(livecontainer.installed(self.app)),
                 "others": [{"source": o.source.id, "name": o.source.name} for o in self.catalog.offers(ident)
                            if o.source.id != source],
                 "versions": [{"version": v.version, "build": v.build, "date": v.date, "size": v.size, "min_os": v.min_os,
@@ -134,13 +136,22 @@ class StorePart:
     # installing
 
     def _install(self, r: Request) -> dict:
+        app, v, source = self._chosen(r)
+        return self.app.library.install_link(v.url, source, updates.expected(app, v)).public()
+
+    def _to_livecontainer(self, r: Request) -> None:
+        """LiveContainer downloads and installs the app by itself, and asks first."""
+        if not self.app.host.open_url(livecontainer.install_link(self._chosen(r)[1].url)):
+            raise UserError(livecontainer.NOT_OPEN)
+
+    def _chosen(self, r: Request) -> tuple[StoreApp, Version, str]:
+        """The app, its version and the source's address."""
         source, ident, number = r.json.get("source"), r.json.get("id"), r.json.get("version")
         app = self.catalog.app(source, ident) if isinstance(source, str) and isinstance(ident, str) else None
         if not app or type(number) is not int or not 0 <= number < len(app.versions):
             raise UserError("The source has changed. Open the app's page again.")
         state = next(s for s in self.catalog.sources() if s.id == source)
-        v = app.versions[number]
-        return self.app.library.install_link(v.url, state.url, updates.expected(app, v)).public()
+        return app, app.versions[number], state.url
 
     def _ids(self, r: Request) -> list[str] | None:
         ids = r.json.get("ids")

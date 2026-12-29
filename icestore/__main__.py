@@ -27,6 +27,7 @@ icestore refresh --if-under DAYS
                         only those that expire in less than DAYS days
 icestore install FILE   installs an app
 icestore open LINK      opens a link to a source or an app
+icestore jit IDENTIFIER opens an installed app with JIT
 icestore status         says whether it is running
 icestore stop           ends it
 icestore log            shows the log"""
@@ -83,7 +84,7 @@ def main(argv: list[str]) -> int:
         if not Path(argv[1]).is_file():
             print("There is no file %s." % argv[1])
             return 1
-    elif command == "open" and len(argv) == 2:
+    elif command in ("open", "jit") and len(argv) == 2:
         pass
     elif command not in ("", "status", "stop", "log") or len(argv) > 1:
         print(USAGE)
@@ -111,6 +112,8 @@ def main(argv: list[str]) -> int:
             return refresh(host, store, running if version else None, days)
         elif command == "install":
             return install(host, store, running if version else None, Path(argv[1]))
+        elif command == "jit":
+            return jit(host, store, running if version else None, argv[1])
         elif command == "open" and version:
             if not running.ask("POST", "open", {"url": argv[1]}):
                 print("Icestore cannot open this link.")
@@ -161,6 +164,16 @@ def install(host, store: Store, running: Running | None, path: Path) -> int:
     return 0
 
 
+def jit(host, store: Store, running: Running | None, identifier: str) -> int:
+    if not running:
+        return here(host, store, lambda app: app.library.jit(identifier), lambda app: app.jit.wait())
+    task = running.ask("POST", "apps/%s/jit" % quote(identifier, ""), {})
+    if not task:
+        print("Icestore has not installed an app with the identifier %s." % identifier)
+        return 1
+    return follow(host, lambda: _look(running, task))
+
+
 def _look(running: Running, task: dict) -> dict | None:
     state = running.ask("GET", "state")
     return next((t for t in state["tasks"] if t["id"] == task["id"]), None) if state else None
@@ -171,12 +184,19 @@ def _lost() -> int:
     return 1
 
 
-def here(host, store: Store, begin: Callable[[App], object]) -> int:
-    """Does the work in this command, without a page."""
+def here(host, store: Store, begin: Callable[[App], object], after: Callable[[App], None] = lambda app: None) -> int:
+    """Does the work in this command, without a page. `after`: what has to end before the command may."""
     log.keep_in(store.path(LOG))
-    task = begin(App(host, store, page=False))
+    app = App(host, store, page=False)
     try:
-        return follow(host, task.public)
+        task = begin(app)
+    except UserError as e:
+        print(e)
+        return 1
+    try:
+        result = follow(host, task.public)
+        after(app)
+        return result
     except KeyboardInterrupt:
         task.cancel()
         task.wait(5)

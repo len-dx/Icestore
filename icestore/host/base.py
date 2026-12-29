@@ -35,6 +35,9 @@ class Host(Protocol):
     def progress(self, done: int, total: int, text: str) -> bool:
         """Tells whoever runs a command how far it is. False when nobody wants to know."""
 
+    def keep_running(self, on: bool) -> None:
+        """While another app is in front, for as long as that app needs Icestore."""
+
     def interfaces(self) -> str:
         """What `ifconfig` prints; empty when that is not known."""
 

@@ -21,6 +21,7 @@ from icestore.sign.ipa import ENCRYPTED, Ipa, peek
 from icestore.sign.profile import read as read_profile
 
 from . import options as choices
+from . import partners
 from .connection import Connection
 from .registry import Installed
 
@@ -137,7 +138,9 @@ def _sign(app: "App", task: Task, connection: Connection) -> None:
     enough_space(app, path)
     options = choices.build(args["options"], shelf)
     with Ipa(path) as ipa:
-        needs = signer.needs(ipa, options)
+        needs, partner = partners.needs(ipa, options), partners.find(ipa)
+        if partner and partner.signs and partners.SHARE not in args["options"] and app.page:
+            args["options"][partners.SHARE] = partners.ask_to_share(task, partner)
         connection.for_apple()
         task.step("apple", "Asking Apple for permission")
         developer = Developer(app, task, connection, args["account"] or app.account.current(task).id)
@@ -147,7 +150,7 @@ def _sign(app: "App", task: Task, connection: Connection) -> None:
             "", ipa.main.identifier, "", "", "", developer.account_id, given.team.id, given.identity.serial, 0,
             [asdict(n) for n in needs], options=args["options"], ipa=args["ipa"], source=args.get("source") or "",
             released=(args.get("promised") or {}).get("date") or 0,
-            icon=icon.get("120") or keep_icon(app, about.icon))
+            icon=icon.get("120") or keep_icon(app, about.icon), kind=partner.kind if partner else "")
         make(app, task, ipa, options, given, record, task.keep)
 
 
@@ -165,7 +168,8 @@ def make(app: "App", task: Task, ipa: Ipa, options: signer.Options, given: Given
     out.parent.mkdir(parents=True, exist_ok=True)
     groups = given.provisions[ipa.main.identifier].groups
     done = signer.sign(ipa, options, given.identity, {k: (p.identifier, p.profile) for k, p in given.provisions.items()},
-                       {"ALTAppGroups": groups} if groups else {}, out, task.progress)
+                       {"ALTAppGroups": groups} if groups else {}, out, task.progress,
+                       partners.additions(partners.find(ipa), record.options, given.identity, app.device.udid))
     record.identifier, record.name, record.version, record.build = done.identifier, done.name, done.version, done.build
     provided(record, given)
     with open(out, "rb") as f:
@@ -204,6 +208,8 @@ def deliver(app: "App", task: Task, connection: Connection, record: Installed, k
         _send(task, connection, record, file, keep, before.path if before else "")
     now = next((a for a in apps.installed(connection.for_device()) if a.identifier == record.identifier), None)
     record.signer, record.installed_at = now.signer if now else "", time.time()
+    old = registry.get(record.identifier)
+    record.more = {**(old.more if old else {}), **record.more}
     registry.put(record)
     forget(app, keep)
     app.library.tidy()

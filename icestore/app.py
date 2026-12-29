@@ -18,6 +18,7 @@ from .core.net import Client
 from .core.store import Store
 from .core.tasks import Button, Cancelled, Field, Question, Task, Tasks, UserError
 from .host import Host
+from .library.jit import JitPart
 from .shop import StorePart
 from .thisdevice import DevicePart
 from .web.api import Api
@@ -26,7 +27,8 @@ IDENTITY = "anisette.json"
 REMOTE_IDENTITY = "anisette-remote.json"
 SETTINGS = "settings.json"
 RESTARTABLE = ("setup", "anisette", "anisette-source", "signin", "signout", "export", "import",
-               "vpn", "pair", "pairing-import", "pairing-export", "check", "remove", "clean", "source")
+               "vpn", "pair", "pairing-import", "pairing-export", "check", "remove", "clean", "source",
+               "jit", "guests", "give-pairing", "give-certificate")
 NEW_CODE_AFTER = 90  # seconds; Apple's codes change every 30 to 60
 
 
@@ -77,6 +79,7 @@ class App:
         self.api.route("POST", "stop")(lambda r: self.stopping.set())
         self.account = AccountPart(self)
         self.device = DevicePart(self)
+        self.jit = JitPart(self)
         self.library = LibraryPart(self)
         self.shop = StorePart(self)
         log.line("Icestore %s, %s %s, iOS %s, Python %s" % (
@@ -86,7 +89,7 @@ class App:
     def state(self) -> dict:
         return {"version": __version__, "setup": self.setup_state(), "accounts": self.account.state(),
                 "device": self.device.state(), "apps": self.library.state(), "store": self.shop.state(),
-                "anisette": {"registered": self._registered, "server": self._server}}
+                "jit": self.jit.state(), "anisette": {"registered": self._registered, "server": self._server}}
 
     def set(self, name: str, value) -> None:
         self.settings = {**self.settings, name: value}

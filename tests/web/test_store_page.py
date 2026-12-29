@@ -1,9 +1,10 @@
 """The store in a real browser."""
 
 import re
+from urllib.parse import quote
 
 from icestore.library.catalog import source_id
-from tests.library.test_library import NEW, device, rig  # noqa: F401
+from tests.library.test_library import NEW, device, example, rig  # noqa: F401
 from tests.library.test_shop import web  # noqa: F401
 from tests.library.test_sources import URL, app, src, version
 from tests.web.test_apps_page import SHOTS, click, expect, page, png  # noqa: F401
@@ -103,3 +104,18 @@ def test_text_from_a_source_is_only_text(rig, web, page):  # noqa: F811
     click(page, "View " + bad)
     expect(page.get_by_role("heading", name=bad)).to_be_visible()
     assert page.title() == "Icestore" and page.locator("main img").count() == 0
+
+
+def test_app_goes_to_livecontainer(rig, web, page):  # noqa: F811
+    v = web.app("1.0")
+    web.files[URL] = src(app("com.a.app", "Drawing", versions=[v]))
+    rig.app.shop.catalog.add(*rig.app.shop.catalog.preview(URL))
+    rig.app.library.registry.put(example("com.lc", "LiveContainer", kind="livecontainer"))
+    rig.host.opened = []
+    rig.host.open_url = lambda url: rig.host.opened.append(url) or True
+    click(page, "Store")
+    click(page, "View Drawing")
+    page.screenshot(path=SHOTS / "store-livecontainer.png")
+    click(page, "Open in LiveContainer")
+    page.wait_for_timeout(500)
+    assert rig.host.opened == ["livecontainer://install?url=" + quote(v["downloadURL"], "")]

@@ -40,6 +40,7 @@ function appSheet(app, update) {
     el("div", { class: "buttons" },
       update ? act("Update", () => startTask("update", { ids: [app.id] })) : null,
       act("Refresh", () => startTask("refresh", { ids: [app.id] }), update ? "plain" : "main"),
+      ...app.actions.map((a) => act(a.label, () => startTask(`${path(app)}/${a.do}`), "plain")),
       app.file ? act("Change or install again", () => startTask(path(app) + "/change"), "plain") : null,
       act("Delete", () => startTask(path(app) + "/remove"), "danger"),
       button("Close", closeSheet, "plain")));
@@ -50,6 +51,7 @@ function appRow(app, update) {
   return el("li", {}, appIcon(app.icon ? "api/" + path(app) + "/icon" : "", app.name),
     el("div", { class: "what" }, el("div", { class: "name" }, app.name),
       el("p", { class: left.bad ? "bad" : "soft" }, left.text),
+      app.note ? el("p", { class: "bad" }, app.note) : null,
       update ? el("p", { class: "good" }, `Version ${update.version} is available`) : null,
       app.account ? el("p", { class: "soft" }, app.account) : null),
     button("Manage", async () => appSheet(app, update), "plain", "Manage " + app.name));
@@ -99,6 +101,7 @@ export function appsView(now) {
   const ready = now.setup.every((s) => s.done);
   return [
     now.interrupted.length ? el("ul", { class: "rows" }, now.interrupted.map(interruptedRow)) : null,
+    now.jit.length ? el("p", { role: "status" }, `Leave Icestore open while you use ${now.jit.join(" and ")}: it keeps JIT going.`) : null,
     damaged ? el("p", { class: "bad" }, "The list of installed apps was damaged. Apps that are missing here still work; " +
       "install them again to refresh them.") : null,
     ready ? null : el("p", {}, "Set up Icestore first. You do this once."),

@@ -103,6 +103,27 @@ def test_days_left(rig, page):  # noqa: F811
     assert page.evaluate("document.documentElement.scrollWidth") <= 320
 
 
+def test_jit_and_livecontainer(rig, page):  # noqa: F811
+    ran = []
+    rig.app.jit.open = lambda task, a: ran.append(a.identifier) or {"text": "%s is open with JIT." % a.name}
+    registry = rig.app.library.registry
+    registry.put(example("com.lc", "LiveContainer", kind="livecontainer",
+                         more={"certificate_given": "old"}))
+    click(page, "Manage LiveContainer")
+    for name in ("Open an app inside", "Give it the certificate", "Open with JIT"):
+        expect(page.get_by_role("button", name=name, exact=True)).to_be_visible()
+    expect(page.get_by_text("has an older certificate")).to_be_visible()
+    page.screenshot(path=SHOTS / "livecontainer.png")
+    click(page, "Open with JIT")
+    expect(page.get_by_text("LiveContainer is open with JIT.")).to_be_visible()
+    click(page, "Close")
+    with rig.app.jit._lock:
+        rig.app.jit._served[1] = "Emulator"
+    expect(page.get_by_text("Leave Icestore open while you use Emulator")).to_be_visible()
+    page.screenshot(path=SHOTS / "jit.png")
+    assert ran == ["com.lc"]
+
+
 def test_link_errors_are_told(rig, page):  # noqa: F811
     click(page, "From a link")
     click(page, "Download")

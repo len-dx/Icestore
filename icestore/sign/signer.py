@@ -62,6 +62,10 @@ class Options:
     lower_min_os: bool = False
 
 
+# For a bundle, by its original identifier: more keys for its Info.plist, and files (name -> content).
+Additions = dict[str, tuple[dict, dict[str, bytes]]]
+
+
 @dataclass
 class Result:
     identifier: str
@@ -116,10 +120,11 @@ def needs(ipa: Ipa, options: Options) -> list[BundleNeed]:
 
 
 def sign(ipa: Ipa, options: Options, identity: SigningIdentity, provisions: dict[str, tuple[str, bytes]],
-         extra_info: dict, out: Path, progress: Callable[[int, int], None] = lambda done, total: None) -> Result:
+         extra_info: dict, out: Path, progress: Callable[[int, int], None] = lambda done, total: None,
+         additions: Additions | None = None) -> Result:
     """`provisions`: original identifier -> (new identifier, profile). `extra_info` goes into the app's
     Info.plist. `progress` may raise to stop."""
-    work = _Signing(ipa, options, identity, provisions, extra_info, out, progress)
+    work = _Signing(ipa, options, identity, provisions, extra_info, out, progress, additions or {})
     try:
         return work.run()
     except macho.BadMachO as e:
@@ -131,9 +136,9 @@ def sign(ipa: Ipa, options: Options, identity: SigningIdentity, provisions: dict
 
 
 class _Signing:
-    def __init__(self, ipa, options, identity, provisions, extra_info, out, progress):
+    def __init__(self, ipa, options, identity, provisions, extra_info, out, progress, additions):
         self.ipa, self.options, self.identity = ipa, options, identity
-        self.extra_info, self.progress = extra_info, progress
+        self.extra_info, self.progress, self.additions = extra_info, progress, additions
         self.at = ""  # the file being worked on, for messages
         self.bundles = kept(ipa, options)
         self.profiles: dict[str, tuple[str, bytes, Profile]] = {}  # by folder
@@ -269,6 +274,10 @@ class _Signing:
             if o.icon:
                 self._set_icon(b, info)
             info.update(self.extra_info)
+        more, files = self.additions.get(b.identifier, ({}, {}))
+        info.update(more)
+        for name, data in files.items():
+            self._put("%s/%s" % (b.folder, name), data)
         name = b.folder + "/Info.plist"
         binary = self.ipa.read(name, MAX_PLIST)[:6] == b"bplist"
         self._put(name, plistlib.dumps(info, fmt=plistlib.FMT_BINARY if binary else plistlib.FMT_XML))
