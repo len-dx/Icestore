@@ -128,7 +128,7 @@ def test_secrets_never_logged(gsa, apple):
 def test_device_code(gsa, apple):
     apple.second = "devices"
     step = login(gsa, apple)
-    assert isinstance(step, NeedsCode) and step.devices and not step.already_sent
+    assert isinstance(step, NeedsCode) and step.devices
     way = gsa.send_code(step.session, Way("devices"))
     for wrong in ("12345", "abcdef", "12345\u0661"):
         with pytest.raises(WrongCode, match="6 digits"):
@@ -152,9 +152,9 @@ def test_sms_code_to_second_number(gsa, apple):
     assert apple.sent == [("sms", 2)] and isinstance(login(gsa, apple), SignedIn)
 
 
-def test_already_sent_code_is_told(gsa, apple):
+def test_409_does_not_confirm_device_delivery(gsa, apple):
     apple.second, apple.already_sent = "devices", True
-    assert login(gsa, apple).already_sent and apple.sent == []
+    assert login(gsa, apple).devices and apple.sent == []
 
 
 def test_other_number_expected_and_recent_code(gsa, apple):

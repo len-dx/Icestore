@@ -112,14 +112,16 @@ class AccountPart:
         return step.session
 
     def _second_factor(self, task: Task, step: NeedsCode) -> None:
-        way, note = None, ""
-        if step.devices:
-            way = Way("devices")
-            if not step.already_sent:
-                self.gsa.send_code(step.session, way)
+        way = Way("devices") if step.devices else None
+        send = step.devices
+        resent = False
+        note = ""
         while True:
             if way is None:
                 way = self._choose_way(task, step.session)
+                send = True
+            if send:
+                send, note = False, ""
                 task.step("code", "Asking Apple for a code")
                 try:
                     way = self.gsa.send_code(step.session, way)
@@ -127,12 +129,19 @@ class AccountPart:
                     if e.code == 429:
                         raise
                     way, note = Way("devices"), e.text + "\nIf you have a code, enter it. Otherwise choose another way."
-            where = {"devices": "Apple shows a code on your other devices, or in Settings, your name, Sign-In & "
-                                "Security, Get Verification Code.",
-                     "sms": "Apple sent you a text message.", "voice": "Apple is calling you."}[way.kind]
+            where = {"devices": "Check your trusted Apple devices. If no alert arrives, choose Other ways "
+                                 "to check for text or call options.",
+                      "sms": "Apple sent you a text message.", "voice": "Apple is calling you."}[way.kind]
+            buttons = [Button("ok", "Continue")]
+            if way.kind == "devices" and not resent:
+                buttons.append(Button("resend", "Send to my devices", "plain"))
+            buttons.extend([Button("other", "Other ways", "plain"), CANCEL])
             answer = task.ask(Question("Enter the code", (note + "\n" + where).strip(), [Field("code", "Code", "code")],
-                                       [Button("ok", "Continue"), Button("other", "Other ways", "plain"), CANCEL]))
+                                       buttons))
             _go_on(answer)
+            if answer["button"] == "resend" and way.kind == "devices" and not resent:
+                send = resent = True
+                continue
             if answer["button"] == "other":
                 way, note = None, ""
                 continue

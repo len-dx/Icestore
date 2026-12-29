@@ -53,7 +53,6 @@ class NeedsCode:
 
     session: Session
     devices: bool
-    already_sent: bool
 
 
 Step = SignedIn | NeedsCode
@@ -147,10 +146,11 @@ class GrandSlam:
         step = status.get("au")
         log.line("sign-in: password accepted, next step %s, hsc %s" % (step, status.get("hsc")))
         if step == "secondaryAuth":
-            return NeedsCode(session, False, False)
+            return NeedsCode(session, False)
         # "repair" means that the account has no second factor, whatever else is said.
+        # A challenge may have only hsc 409. It doesn't confirm code delivery.
         if step == "trustedDeviceSecondaryAuth" or status.get("hsc") == 409 and step != "repair":
-            return NeedsCode(session, True, status.get("hsc") == 409)
+            return NeedsCode(session, True)
         return SignedIn(session)
 
     # second factor; after a code was accepted `login` is called again
@@ -167,7 +167,11 @@ class GrandSlam:
         """Returns the way the code really takes: Apple may expect another number."""
         if way.kind == "devices":
             r = self._auth(session, "GET", self._url("trustedDeviceSecondaryAuth"), plist=True)
-            log.line("code: devices, HTTP %d" % r.status)  # a refusal here may come with a code all the same
+            log.line("code: devices, HTTP %d" % r.status)
+            if not 200 <= r.status < 300:
+                raise AppleError(r.status, "Apple did not confirm the device code request (HTTP %d)." % r.status)
+            if reply := _plist(r.body):
+                _check(reply, "requesting a device code")
             return way
         for second in (False, True):
             r = self._auth(session, "PUT", PHONE, {"phoneNumber": {"id": way.number}, "mode": way.kind})

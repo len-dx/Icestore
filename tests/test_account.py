@@ -94,6 +94,36 @@ def test_wrong_password_is_asked_again_with_email_kept(rig):
     assert rig.task.state == "done"
 
 
+def test_trusted_device_challenge_requests_once_even_with_409(rig):
+    rig.apple.second, rig.apple.already_sent = "devices", True
+    rig.sign_in()
+    assert rig.apple.sent == ["devices"]
+    assert any(b.id == "resend" for b in rig.asked("Enter the code").buttons)
+    rig.answer("code", button="resend")
+    assert rig.apple.sent == ["devices", "devices"]
+    assert all(b.id != "resend" for b in rig.asked("Enter the code").buttons)
+    rig.answer("code", code=rig.apple.code)
+    assert rig.task.state == "done"
+
+
+def test_device_request_failure_offers_sms(rig, monkeypatch):
+    rig.apple.second = "devices"
+    original = rig.apple.grandslam
+
+    def reply(name, headers, body):
+        if name == "trustedDeviceSecondaryAuth":
+            return 503, b""
+        return original(name, headers, body)
+
+    monkeypatch.setattr(rig.apple, "grandslam", reply)
+    rig.sign_in()
+    assert "HTTP 503" in rig.asked("Enter the code").text
+    rig.answer("code", button="other").answer("How should", way="1")
+    assert rig.apple.sent == [("sms", 1)]
+    rig.answer("code", code=rig.apple.code)
+    assert rig.task.state == "done"
+
+
 def test_code_screen_offers_other_ways(rig):
     rig.apple.second = "devices"
     rig.sign_in().answer("code", code="000000")
