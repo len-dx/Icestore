@@ -97,10 +97,15 @@ fn machine(library: &[u8], system: &mut System) -> Result<Memory, Error> {
 
 impl Session {
     /// Loads the library without running any of it.
-    pub(crate) fn new(library: &[u8], host: Host) -> Result<Session, Error> {
+    pub(crate) fn new(library: &[u8], mut host: Host) -> Result<Session, Error> {
+        let mut cpu = Cpu::new();
+        // The library mixes the time stamp counter into its random numbers: start it anywhere.
+        for b in host.entropy.split_off(host.entropy.len().saturating_sub(6)) {
+            cpu.counter = cpu.counter << 8 | b as u64;
+        }
         let mut system = System::new(host);
         let mem = machine(library, &mut system)?;
-        Ok(Session { cpu: Cpu::new(), mem, system, library: library.to_vec() })
+        Ok(Session { cpu, mem, system, library: library.to_vec() })
     }
 
     /// The files of the ADI store by name, as they are now.
@@ -182,7 +187,7 @@ impl Session {
         let mut w = Writer(MAGIC.to_vec());
         w.bytes(&s.host_uuid);
         w.bytes(&s.entropy);
-        for v in [s.next_fd as u64, s.heap, s.scratch, s.errno, self.cpu.executed] {
+        for v in [s.next_fd as u64, s.heap, s.scratch, s.errno, self.cpu.executed, self.cpu.counter] {
             w.number(v);
         }
         w.number(s.files.len() as u64);
@@ -224,12 +229,14 @@ impl Session {
         }
         let mut r = Reader(body.strip_prefix(MAGIC).ok_or(Error::Saved("another version made it"))?);
         let host_uuid = r.bytes()?.try_into().map_err(|_| CUT)?;
-        let host = Host { now_us, host_uuid, entropy: r.bytes()?.to_vec(), files: BTreeMap::new() };
-        let mut session = Session::new(library, host)?;
+        let entropy = r.bytes()?.to_vec();
+        let mut session = Session::new(library, Host { now_us, host_uuid, ..Host::default() })?;
         let s = &mut session.system;
+        s.entropy = entropy;
         s.next_fd = r.number()? as u32;
         (s.heap, s.scratch, s.errno) = (r.number()?, r.number()?, r.number()?);
         session.cpu.executed = r.number()?;
+        session.cpu.counter = r.number()?;
         for _ in 0..r.number()? {
             s.files.insert(r.text()?, r.bytes()?.to_vec());
         }

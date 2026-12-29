@@ -45,6 +45,8 @@ pub struct Cpu {
     pub flags: u64,
     pub xmm: [u128; 16],
     pub executed: u64,
+    /// What the time stamp counter started from.
+    pub counter: u64,
     decoded: Vec<Option<(u64, Insn)>>,
     code_version: u64,
 }
@@ -98,6 +100,7 @@ impl Cpu {
             flags: 2,
             xmm: [0; 16],
             executed: 0,
+            counter: 0,
             decoded: vec![None; entries.max(1)],
             code_version: 0,
         }
@@ -533,8 +536,9 @@ impl Cpu {
             Op::Movs | Op::Stos => self.string(i, mem)?,
             Op::Nop => {}
             Op::Rdtsc => {
-                self.gpr[RAX] = self.executed & 0xFFFF_FFFF;
-                self.gpr[RDX] = self.executed >> 32;
+                let now = self.counter.wrapping_add(self.executed);
+                self.gpr[RAX] = now & 0xFFFF_FFFF;
+                self.gpr[RDX] = now >> 32;
             }
             Op::Clc => self.status(CF, 0),
             Op::Stc => self.status(CF, CF),

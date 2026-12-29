@@ -76,11 +76,16 @@ def reference(folder, library, window=(0, 0)):
     s.home = "/Users/user"
     for name, f in (("arc4random", random), ("gettimeofday", clock), ("objc_msgSend", message)):
         h.register(name, f)
-    count, hashes, registers = [0], {}, {}
+    counter = int.from_bytes(entropy[-6:], "big")
+    count, hashes, registers, was_rdtsc = [0], {}, {}, [False]
 
     def step(uc, address, size, _):
         n = count[0]
         count[0] += 1
+        if was_rdtsc[0]:                        # Unicorn gave this PC's own counter
+            uc.reg_write(gpr[0], counter + n & 0xFFFFFFFF)
+            uc.reg_write(gpr[2], counter + n >> 32)
+        was_rdtsc[0] = size == 2 and bytes(uc.mem_read(address, 2)) == b"\x0F\x31"
         if window[0] <= n < window[1]:
             registers[n] = [address] + [uc.reg_read(r) for r in gpr]
         elif n % 1000 == 0:
