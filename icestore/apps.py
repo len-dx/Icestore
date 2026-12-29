@@ -167,6 +167,9 @@ class LibraryPart:
         current = self.app.account.accounts.current()
         known = [a for a, _ in accounts]
         account = old.account_id if old and old.account_id in known else current.id if current else ""
+        if not self.app.page:  # what the page would suggest
+            args.update(options=defaults, account=account)
+            return
         chosen, account = options.ask(task, about, defaults, self.shelf, accounts, account, self.app.ios, note)
         args.update(options=chosen, account=account)
 

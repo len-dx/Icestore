@@ -1,9 +1,10 @@
 // The three tabs.
 
+import { appsView } from "./apps.js";
 import { api, state } from "./state.js";
-import { deviceRows, setupRows } from "./setup.js";
+import { deviceRows } from "./setup.js";
 import { showLog, startTask } from "./tasks.js";
-import { button, el, fileButton, icon, row } from "./ui.js";
+import { button, el, fileButton, icon, row, size } from "./ui.js";
 
 const TABS = { store: "Store", apps: "My Apps", settings: "Settings" };
 const views = {};
@@ -45,20 +46,7 @@ registerView("store", () => [
   el("p", { class: "soft" }, "Later you will add sources here and get apps and updates from them."),
 ]);
 
-registerView("apps", (now) => {
-  const left = now.interrupted.map((t) => row("Interrupted: " + t.kind, "iOS stopped Icestore before this was done.",
-    button("Dismiss", async () => {
-      await api("POST", `interrupted/${t.id}/forget`, {});
-      await state.refresh();
-    }, "plain")));
-  return [
-    left.length ? el("ul", { class: "rows" }, left) : null,
-    now.setup.every((s) => s.done)
-      ? el("p", {}, "Setup is done. Signing and installing apps are not part of this version yet.")
-      : el("p", {}, "Set up Icestore first. You do this once."),
-    setupRows(now),
-  ];
-});
+registerView("apps", appsView);
 
 const accountRow = (a) => row(a.shown, a.current ? "New apps are signed with this one." : null,
   a.current ? null : button("Use", async () => {
@@ -84,6 +72,9 @@ registerView("settings", (now) => [
     row("Test Anisette", now.anisette.registered ? "This device is registered with Apple." :
       "Registers this device with Apple. No Apple ID is used.",
     button("Test", () => startTask("anisette/test")))),
+  el("h2", {}, "Storage"),
+  el("ul", { class: "rows" }, row("App files", size(now.apps.storage) + ". Icestore keeps them to sign apps again.",
+    button("Clean up", () => startTask("storage/clean"), "plain"))),
   el("h2", {}, "Help"),
   el("ul", { class: "rows" },
     row("Log", "Passwords, codes and addresses are left out.", button("Show", showLog, "plain")),

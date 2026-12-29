@@ -1,0 +1,109 @@
+// My Apps: what is installed, how long it works, and new installations.
+
+import { setupRows } from "./setup.js";
+import { api, state } from "./state.js";
+import { closeSheet, showSheet, startTask } from "./tasks.js";
+import { button, el, fileButton, notice, row } from "./ui.js";
+
+const DAY = 86400;
+const SOON = 2; // days
+const path = (app) => "apps/" + encodeURIComponent(app.id);
+
+export function timeLeft(expires, now = Date.now() / 1000) {
+  const left = expires - now;
+  if (left <= 0) return { text: "Expired. Refresh it to use it again.", bad: true };
+  const count = left < DAY ? Math.max(1, Math.floor(left / 3600)) : Math.floor((left + 3600) / DAY); // a new one has 7 days, not 6
+  const unit = left < DAY ? "hour" : "day";
+  return { text: `${count} ${unit}${count === 1 ? "" : "s"} left`, bad: left < SOON * DAY };
+}
+
+export function appIcon(source, name) {
+  const letter = el("span", { class: "app-icon", "aria-hidden": "true" }, [...name][0] ?? "?");
+  if (!source) return letter;
+  const picture = el("img", { class: "app-icon", src: source, alt: "", loading: "lazy" });
+  picture.onerror = () => picture.replaceWith(letter);
+  return picture;
+}
+
+function appSheet(app) {
+  const act = (label, work, style) => button(label, async () => {
+    closeSheet();
+    await work();
+  }, style);
+  const until = new Date(app.expires * 1000).toLocaleString([], { dateStyle: "full", timeStyle: "short" });
+  showSheet(app.name,
+    el("p", { class: "text" }, [`Version ${app.version}`, app.id, `Works until ${until}`,
+      app.account && `Signed with ${app.account}`,
+      app.file ? "" : "Icestore does not have its file any more. To change it, install it again.",
+    ].filter(Boolean).join("\n")),
+    el("div", { class: "buttons" },
+      act("Refresh", () => startTask("refresh", { ids: [app.id] })),
+      app.file ? act("Change or install again", () => startTask(path(app) + "/change"), "plain") : null,
+      act("Delete", () => startTask(path(app) + "/remove"), "danger"),
+      button("Close", closeSheet, "plain")));
+}
+
+function appRow(app) {
+  const left = timeLeft(app.expires);
+  return el("li", {}, appIcon(app.icon ? "api/" + path(app) + "/icon" : "", app.name),
+    el("div", { class: "what" }, el("div", { class: "name" }, app.name),
+      el("p", { class: left.bad ? "bad" : "soft" }, left.text),
+      app.account ? el("p", { class: "soft" }, app.account) : null),
+    button("Manage", async () => appSheet(app), "plain", "Manage " + app.name));
+}
+
+async function installFile(file) {
+  notice("Copying the file to Icestore.", 0);
+  try {
+    await startTask("ipas?name=" + encodeURIComponent(file.name), file);
+  } finally {
+    notice("");
+  }
+}
+
+function linkSheet() {
+  const input = el("input", { type: "url", name: "url", inputmode: "url", autocapitalize: "off", autocorrect: "off",
+    autocomplete: "off", placeholder: "https://" });
+  const go = el("button", {}, "Download");
+  showSheet("Install from a link", el("form", {
+    novalidate: true,
+    async submit(e) {
+      e.preventDefault();
+      go.disabled = true;
+      try {
+        await startTask("ipas/link", { url: input.value });
+      } catch (problem) {
+        notice(problem.message);
+        go.disabled = false;
+      }
+    },
+  }, el("label", {}, "Address of an IPA file", input),
+  el("div", { class: "buttons" }, go, button("Cancel", closeSheet, "plain"))));
+  input.focus();
+}
+
+const interruptedRow = (t) => row(
+  t.kind === "install" ? "Installing " + (t.name || "an app") : "Refreshing apps", "iOS stopped Icestore before this was done.",
+  button("Go on", () => startTask(`interrupted/${t.id}/resume`)),
+  button("Dismiss", async () => {
+    await api("POST", `interrupted/${t.id}/forget`, {});
+    await state.refresh();
+  }, "plain"));
+
+export function appsView(now) {
+  const { list, damaged } = now.apps;
+  const ready = now.setup.every((s) => s.done);
+  return [
+    now.interrupted.length ? el("ul", { class: "rows" }, now.interrupted.map(interruptedRow)) : null,
+    damaged ? el("p", { class: "bad" }, "The list of installed apps was damaged. Apps that are missing here still work; " +
+      "install them again to refresh them.") : null,
+    ready ? null : el("p", {}, "Set up Icestore first. You do this once."),
+    ready ? null : setupRows(now),
+    list.length ? el("ul", { class: "rows apps" }, list.map(appRow)) : null,
+    ready && !list.length ? el("p", {}, "No apps yet. Choose an IPA file, or enter the address of one.") : null,
+    el("div", { class: "actions" },
+      list.length ? button("Refresh all", () => startTask("refresh")) : null,
+      ready ? fileButton("Install from a file", installFile, list.length ? "plain" : "main") : null,
+      ready ? button("From a link", async () => linkSheet(), "plain") : null),
+  ];
+}

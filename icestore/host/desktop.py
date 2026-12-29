@@ -33,6 +33,9 @@ class DesktopHost:
         store.write(name, data)
         return str(store.path(name))
 
+    def progress(self, done: int, total: int, text: str) -> bool:
+        return False
+
     def adi_runner(self, store: Store) -> ProgramRunner:
         return ProgramRunner([str(dist() / ("icestore-adi.exe" if sys.platform == "win32" else "icestore-adi"))])
 

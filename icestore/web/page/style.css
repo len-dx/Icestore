@@ -69,6 +69,7 @@ h2 { font-size: 1.15rem; line-height: 1.25; margin: 2rem 0 0.6rem; text-wrap: ba
 p { margin: 0 0 0.75rem; max-width: 65ch; }
 .soft { color: var(--soft); }
 .good { color: var(--good); }
+.bad { color: var(--danger); font-weight: 600; }
 
 .rows { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.8rem 1rem; }
@@ -77,6 +78,14 @@ p { margin: 0 0 0.75rem; max-width: 65ch; }
 .rows .what p { margin: 0.1rem 0 0; font-size: 0.9rem; }
 .rows .name { font-weight: 600; }
 .numbers { font-variant-numeric: tabular-nums; }
+
+.app-icon { width: 3.25rem; height: 3.25rem; flex: none; border-radius: 22.5%; object-fit: cover; }
+span.app-icon { display: grid; place-items: center; background: var(--tint); color: var(--accent); font-size: 1.4rem; font-weight: 700; }
+.apps > li { flex-wrap: nowrap; }
+.apps .what { flex-basis: 0; }
+.apps button { flex: none; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.25rem; }
+.rows + .rows, .rows + p { margin-top: 1.25rem; }
 
 button, input, select { font: inherit; color: inherit; }
 
@@ -88,6 +97,7 @@ button {
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 600;
+  overflow-wrap: normal;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -113,6 +123,12 @@ label > input, label > select {
 }
 label.check { display: flex; align-items: center; gap: 0.6rem; font-weight: 400; min-height: 2.75rem; }
 label.check > input { width: 1.4rem; min-height: 1.4rem; margin: 0; flex: none; }
+
+details { margin: 0 0 1rem; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+summary { min-height: 2.75rem; padding: 0.6rem 0; font-weight: 600; color: var(--accent); cursor: pointer; }
+.field { margin: 0 0 1rem; font-weight: 600; }
+.chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.3rem; font-weight: 400; }
+.chosen .file { flex: 1 1 100%; display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
 
 #tabs {
   position: sticky;
@@ -148,11 +164,12 @@ label.check > input { width: 1.4rem; min-height: 1.4rem; margin: 0; flex: none; 
   margin-bottom: 0.75rem;
 }
 
-#notice:empty { display: none; }
 #notice {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+  position: fixed;
+  inset: 0 0 auto;
+  width: 100%;
+  margin: 0;
+  border: 0;
   padding: calc(env(safe-area-inset-top) + 0.8rem) 1rem 0.8rem;
   background: var(--ink);
   color: var(--back);

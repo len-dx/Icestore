@@ -1,5 +1,6 @@
 // The sheet that shows a task: its progress, its questions and how it ended.
 
+import { fields } from "./fields.js";
 import { api, running, state } from "./state.js";
 import { button, el, notice } from "./ui.js";
 
@@ -51,11 +52,19 @@ export async function showLog() {
     }, "plain"), button("Close", close)));
 }
 
+export function showSheet(name, ...content) {
+  open = null;
+  shown = "";
+  show(title(name), ...content);
+}
+
 function close() {
   open = null;
   shown = "";
   if (sheet.open) sheet.close();
 }
+
+export const closeSheet = close;
 
 function putAway() {
   hidden = open;
@@ -69,28 +78,6 @@ sheet.addEventListener("cancel", (e) => {
   if (task && running(task)) putAway();
   else close();
 });
-
-const INPUTS = {
-  text: { type: "text", autocapitalize: "off", autocorrect: "off", autocomplete: "off" },
-  email: { type: "email", autocomplete: "username", autocapitalize: "off" },
-  password: { type: "password", autocomplete: "current-password" },
-  code: { type: "text", inputmode: "numeric", autocomplete: "one-time-code" },
-  check: { type: "checkbox" },
-};
-
-function field(f) {
-  if (f.kind === "choice") {
-    return el("label", {}, f.label, el("select", { name: f.name }, f.options.map(([value, label]) =>
-      el("option", { value, selected: value === f.value }, label))));
-  }
-  const input = el("input", { name: f.name, ...INPUTS[f.kind] });
-  if (f.kind === "check") {
-    input.checked = f.value === "1";
-    return el("label", { class: "check" }, input, f.label);
-  }
-  input.value = f.value;
-  return el("label", {}, f.label, input);
-}
 
 export function renderQuestion(q, send) {
   let pressed = q.buttons[0].id;
@@ -111,7 +98,7 @@ export function renderQuestion(q, send) {
         for (const b of buttons) b.disabled = false;
       }
     },
-  }, title(q.title), q.text ? el("p", { class: "text" }, q.text) : null, q.fields.map(field),
+  }, title(q.title), q.text ? el("p", { class: "text" }, q.text) : null, fields(q.fields),
   el("div", { class: "buttons" }, q.buttons.map((b) =>
     el("button", { class: b.style, click() { pressed = b.id; } }, b.label))));
   return form;
@@ -124,7 +111,7 @@ function draw(task) {
       await api("POST", `tasks/${task.id}/answer`, { question: q.id, values });
       await state.refresh();
     }));
-    sheet.querySelector("input, select, button")?.focus();
+    sheet.querySelector("form > label > input, form > label > select, .buttons button")?.focus();
     return;
   }
   if (task.state === "running") {

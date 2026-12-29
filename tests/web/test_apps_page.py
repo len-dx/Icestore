@@ -1,0 +1,123 @@
+"""My Apps in a real browser, with the simulated Apple and device behind it."""
+
+import re
+import struct
+import tempfile
+import time
+import zlib
+from pathlib import Path
+
+import pytest
+
+from icestore.web.server import Server
+from tests.library.test_library import NEW, device, example, kill, rig  # noqa: F401
+from tests.sign import build
+
+playwright = pytest.importorskip("playwright.sync_api")
+expect = playwright.expect
+SHOTS = Path(tempfile.gettempdir()) / "opencode"
+
+
+def png(width, height):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\0" + bytes([40, 130, 200]) * width for _ in range(height))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + \
+        chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+@pytest.fixture
+def page(rig):  # noqa: F811
+    server = Server(rig.app.api, rig.app.store)
+    rig.app.device.know(vpn=True)
+    rig.app._registered = True
+    with playwright.sync_playwright() as p:
+        browser = p.webkit.launch()
+        page = browser.new_page(viewport={"width": 390, "height": 760}, has_touch=True)
+        problems = []
+        page.on("pageerror", lambda e: problems.append(str(e)))
+        page.goto(server.start())
+        yield page
+        browser.close()
+        server.stop()
+    assert problems == []
+
+
+def click(page, name, **more):
+    page.get_by_role("button", name=name, exact=True, **more).click()
+
+
+def choose(page, name, path):
+    with page.expect_file_chooser() as chooser:
+        click(page, name)
+    chooser.value.set_files(path)
+
+
+def test_install_with_options_then_refresh_and_delete(rig, page, tmp_path):  # noqa: F811
+    expect(page.get_by_text("No apps yet")).to_be_visible()
+    choose(page, "Install from a file", rig.ipa())
+    expect(page.get_by_role("heading", name="Install Test App?")).to_be_visible()
+    expect(page.get_by_label(re.compile("^Extensions"))).to_have_value("keep")
+    expect(page.get_by_label("Name")).to_be_hidden()
+    page.screenshot(path=SHOTS / "install.png")
+    page.get_by_text("More options").click()
+    page.get_by_label("Name").fill("My Own")
+    (tmp_path / "i.png").write_bytes(png(300, 200))
+    (tmp_path / "x.dylib").write_bytes(build.macho(6))
+    choose(page, "Choose a picture", tmp_path / "i.png")
+    expect(page.get_by_text("Another icon is chosen")).to_be_visible()
+    choose(page, "Add a file", tmp_path / "x.dylib")
+    expect(page.get_by_text("x.dylib")).to_be_visible()
+    page.screenshot(path=SHOTS / "options.png", full_page=True)
+    click(page, "Install")
+    expect(page.get_by_text("My Own is installed")).to_be_visible(timeout=30000)
+    app = rig.app.library.registry.get(NEW)
+    assert set(app.options["icon"]) == {"120", "152", "167", "180"} and len(app.options["libraries"]) == 1
+    click(page, "Close")
+    expect(page.get_by_text(re.compile("^7 days left"))).to_be_visible()
+    expect(page.locator("img.app-icon")).to_be_visible()
+    page.wait_for_function("document.querySelector('img.app-icon').naturalWidth === 120")
+    page.screenshot(path=SHOTS / "apps.png")
+    click(page, "Refresh all")
+    expect(page.get_by_text("1 app refreshed, valid for 7 days.")).to_be_visible(timeout=30000)
+    click(page, "Close")
+    click(page, "Manage My Own")
+    page.screenshot(path=SHOTS / "manage.png")
+    click(page, "Delete")
+    expect(page.get_by_text("all its data are deleted")).to_be_visible()
+    page.get_by_role("dialog").get_by_role("button", name="Delete", exact=True).click()
+    expect(page.get_by_text("My Own is deleted.")).to_be_visible(timeout=30000)
+    assert rig.device.apps == {}
+
+
+def test_days_left(rig, page):  # noqa: F811
+    now = time.time()
+    for name, left in (("A", -5), ("B", 3600 * 5 + 60), ("C", 86400 + 60), ("D", 86400 * 5 + 60)):
+        app = example("com." + name, name)
+        app.expires = now + left
+        rig.app.library.registry.put(app)
+    for text, kind in (("Expired. Refresh it to use it again.", "bad"), ("5 hours left", "bad"), ("1 day left", "bad"),
+                       ("5 days left", "soft")):
+        expect(page.get_by_text(text)).to_have_class(kind)
+    page.set_viewport_size({"width": 320, "height": 640})
+    assert page.evaluate("document.documentElement.scrollWidth") <= 320
+
+
+def test_link_errors_are_told(rig, page):  # noqa: F811
+    click(page, "From a link")
+    click(page, "Download")
+    expect(page.get_by_text("Enter an address.")).to_be_visible()
+
+
+def test_unfinished_install_goes_on(rig, monkeypatch):  # noqa: F811
+    kill(rig, monkeypatch, "upload")
+    server = Server(rig.app.api, rig.app.store)
+    with playwright.sync_playwright() as p:
+        browser = p.webkit.launch()
+        page = browser.new_page()
+        page.goto(server.start())
+        expect(page.get_by_text("Installing Test App")).to_be_visible()
+        click(page, "Go on")
+        expect(page.get_by_text("Test App is installed")).to_be_visible(timeout=30000)
+        browser.close()
+        server.stop()

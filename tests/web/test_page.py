@@ -45,6 +45,7 @@ class Rig:
         self.tasks = Tasks(store)
         self.more = {"version": "1.2.3", "accounts": [], "anisette": {"registered": False, "server": ""},
                      "device": {"paired": False, "name": "", "ios": "", "vpn": False, "can_pair": True, "pairing": None},
+                     "apps": {"list": [], "storage": 0, "damaged": False},
                      "setup": [{"id": "library", "name": "Apple's library", "text": "Needed for signing in.", "done": False, "button": "Download",
              "start": "anisette/setup"}]}
         self.work = lambda t: {"text": "All good"}

@@ -35,14 +35,17 @@ let hide;
 
 export function notice(text, seconds = 6) {
   clearTimeout(hide);
-  document.getElementById("notice").textContent = text;
+  const node = document.getElementById("notice");
+  node.textContent = text;
+  if (node.matches(":popover-open")) node.hidePopover();
+  if (text) node.showPopover(); // again, so that it is above an open sheet
   if (text && seconds) hide = setTimeout(() => notice(""), seconds * 1000);
 }
 
 // A button that cannot be pressed twice and says why its work failed.
-export function button(label, work, style = "main") {
+export function button(label, work, style = "main", name = null) {
   const node = el("button", {
-    type: "button", class: style, async click() {
+    type: "button", class: style, "aria-label": name, async click() {
       node.disabled = true;
       try {
         await work();
@@ -72,4 +75,9 @@ export function fileButton(label, work, style = "plain") {
 export function row(name, text, ...actions) {
   return el("li", {}, el("div", { class: "what" }, el("div", { class: "name" }, name),
     text ? el("p", { class: "soft" }, text) : null), actions.filter(Boolean));
+}
+
+export function size(bytes) {
+  if (bytes >= 1e9) return (bytes / 1e9).toFixed(1) + " GB";
+  return (bytes ? Math.max(1, Math.round(bytes / 1e6)) : 0) + " MB";
 }

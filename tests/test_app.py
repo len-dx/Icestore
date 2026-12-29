@@ -130,7 +130,7 @@ def start(host, monkeypatch):
 
 
 def _with_fake_client(real):
-    def init(self, host, store):
+    def init(self, host, store, page=True):
         real(self, host, store, FakeClient())
     return init
 
