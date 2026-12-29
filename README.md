@@ -5,27 +5,43 @@ versions share the same interface and Python core. This is an experimental
 build. See [device results](docs/device-results.md) for what has actually run
 on an iPhone. The native app still needs an Xcode build and simulator tests.
 
-## Start with a-Shell
+## Install with curl in a-Shell
 
-1. Use iOS 17.4 or later and the full **a-Shell** app. The interpreter was
-   tried on iOS 27.0.1 with a-Shell 2.4.2. Mini is untested.
-2. Save `dist/release/icestore.pyz` to **Files → On My iPhone → a-Shell**.
-   In a-Shell, run `python3 ~/Documents/icestore.pyz`. Keep the window open.
-   On subsequent launches, type `icestore`. Run a newer archive the same way
-   to update. Automatic updates are disabled.
-3. Follow **My Apps**. Allow local network access. Set up a loopback VPN
+Use the full **a-Shell** app on iOS 17.4 or later. Run this in a-Shell:
+
+```sh
+curl -fSL --max-time 60 -u len-dx -H 'Accept: application/vnd.github.raw+json' 'https://api.github.com/repos/len-dx/Icestore/contents/downloads/icestore.pyz?ref=main' -o ~/Documents/icestore.pyz && python3 ~/Documents/icestore.pyz
+```
+
+This repository is private. At curl's password prompt, enter a **GitHub
+fine-grained personal access token** limited to this repository with **Contents:
+Read-only**. Use your own GitHub username in place of `len-dx` if different.
+Don't put the token in the command or use your Apple ID password.
+
+**Without a token:** while signed into GitHub in Safari, open
+[icestore.pyz](downloads/icestore.pyz), download the raw file and save it to
+**Files → On My iPhone → a-Shell**. Run `python3 ~/Documents/icestore.pyz`.
+
+Keep the window open. On subsequent launches, type `icestore`. Repeat the
+install command to update. Automatic updates are disabled.
+
+## First launch
+
+The interpreter was tried on iOS 27.0.1 with a-Shell 2.4.2. Mini is untested.
+
+1. Follow **My Apps**. Allow local network access. Set up a loopback VPN
    using the supplied Clash Mi profile or an existing compatible VPN. Only
    use a profile you trust. If opening the profile in Clash Mi fails, use
    **Save as a file** and import it in Clash Mi.
-4. Pair on trusted Wi-Fi. On iOS 27 or later follow the prompts in Settings;
+2. Pair on trusted Wi-Fi. On iOS 27 or later follow the prompts in Settings;
    earlier versions need a pairing file made on a computer for this device.
    Enable Developer Mode when required. Keep any pairing file private.
-5. The default Anisette option downloads CoreADI from Apple and runs it
+3. The default Anisette option downloads CoreADI from Apple and runs it
    locally. Choosing a remote provider instead sends requests to that provider.
    Sign in through the app with your own Apple ID. A separate test account is
    advisable. Apple controls certificate, app and registration limits; replacing
    a certificate can stop other apps from opening.
-6. Choose an IPA you trust and are entitled to install, or add an HTTPS source
+4. Choose an IPA you trust and are entitled to install, or add an HTTPS source
    in **Store**. Review the app and permissions before confirming. Signing
    doesn't establish that the app is safe. Some apps need capabilities your
    account cannot grant.
@@ -92,7 +108,8 @@ python -m pytest -q tests
 python tools/build_release.py
 ```
 
-The result is `dist/release/icestore.pyz`. The manual [Native iOS workflow](.github/workflows/ios.yml)
+The result is `dist/release/icestore.pyz`. When releasing an update, copy it
+to `downloads/icestore.pyz` before committing. The manual [Native iOS workflow](.github/workflows/ios.yml)
 contains the Apple Silicon Mac build steps: compile the Rust libraries, verify
 and unpack BeeWare Python 3.14, stage resources, generate the project with
 XcodeGen, run simulator tests, then package the unsigned device build as
