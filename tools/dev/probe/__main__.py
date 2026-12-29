@@ -10,13 +10,12 @@ import platform
 import subprocess
 import sys
 import time
-import urllib.request
 import zipfile
 from pathlib import Path
 
 from icestore.anisette import coreadi
 from icestore.anisette.engine import AdiError, Engine, Machine
-from icestore.anisette.midservice import tls_context
+from icestore.core.net import Client
 
 DATA = Path.home() / "Documents" / ".icestore" / "probe"
 WASM = "icestore-adi.wasm"
@@ -27,14 +26,6 @@ lines = []
 def say(text):
     lines.append(text)
     print(text, flush=True)
-
-
-def fetch(url, first, last):
-    request = urllib.request.Request(url, headers={"Range": "bytes=%d-%d" % (first, last)})
-    with urllib.request.urlopen(request, timeout=60, context=tls_context()) as reply:
-        if reply.status != 206:
-            raise OSError("the server sent no part of the file")
-        return reply.read(last - first + 1)
 
 
 class Way:
@@ -100,7 +91,7 @@ def main():
         say("free %d MB" % (info.f_bavail * info.f_frsize >> 20))
     print("downloading CoreADI from Apple (3.5 MB) ...", flush=True)
     start = time.monotonic()
-    library = coreadi.ensure(DATA, fetch)
+    library = coreadi.ensure(DATA, Client("Icestore").range)
     say("CoreADI verified, %.1f s" % (time.monotonic() - start))
     with zipfile.ZipFile(sys.argv[0]) as z:
         wasm = z.read(WASM)

@@ -9,6 +9,8 @@ import struct
 import time
 from urllib.parse import urlsplit
 
+from .net import tls_context
+
 MAX_MESSAGE = 1 << 20
 MAX_HEAD = 16 << 10
 TEXT, CLOSE, PING, PONG = 1, 8, 9, 10
@@ -35,7 +37,7 @@ class WebSocket:
         sock = socket.create_connection((u.hostname, u.port or (443 if secure else 80)), timeout)
         try:
             if secure:
-                context = context or ssl.create_default_context()
+                context = context or tls_context()
                 sock = context.wrap_socket(sock, server_hostname=u.hostname)
             key = base64.b64encode(os.urandom(16)).decode()
             path = (u.path or "/") + ("?" + u.query if u.query else "")

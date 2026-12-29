@@ -1,6 +1,5 @@
 import plistlib
 import socket
-import ssl
 import threading
 
 import pytest
@@ -65,13 +64,6 @@ def test_sync_sends_mid_srm_and_routing(apple):
     assert apple.named("midSyncMachine")[0][2] == {"srm": "U1JN", "X-Apple-I-MD-M": "TUlE", "X-Apple-I-MD-RINFO": 5}
     apple.sync_answer = {"X-Apple-I-MD-RINFO": "84215040"}
     assert s.sync(m, b"MID", b"SRM", None) == 84215040
-
-
-def test_tls_checks_certificates_and_trusts_apple():
-    context = midservice.tls_context()
-    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
-    names = {dict(x[0] for x in c["subject"]).get("commonName") for c in context.get_ca_certs()}
-    assert {"Apple Root CA", "Apple Root CA - G3"} <= names
 
 
 def test_plain_http_is_refused():

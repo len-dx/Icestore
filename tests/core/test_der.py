@@ -6,7 +6,7 @@ import pytest
 import icestore
 from icestore.core import der
 
-ROOT_CA = Path(icestore.__file__).parent / "anisette" / "certs" / "AppleRootCA.cer"
+ROOT_CA = Path(icestore.__file__).parent / "core" / "certs" / "AppleRootCA.cer"
 
 
 def test_known_encodings():

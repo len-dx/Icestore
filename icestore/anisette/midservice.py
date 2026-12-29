@@ -1,22 +1,18 @@
 """Apple's service that turns an invented Mac into one Apple accepts Anisette data from."""
 
 import base64
-import http.client
 import plistlib
-import ssl
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from importlib import resources
 from typing import Callable
 from xml.parsers.expat import ExpatError
+
+from icestore.core.net import Client
 
 from .engine import Machine
 
 LOOKUP = "https://gsa.apple.com/grandslam/GsService2/lookup"
-CERTS = ("AppleRootCA.cer", "AppleRootCA-G3.cer")
 MAX_REPLY = 4 << 20
 
 Send = Callable[[str, str, dict, bytes | None], tuple[int, dict, bytes]]
@@ -39,44 +35,14 @@ class Finish:
     routing: int
 
 
-def tls_context() -> ssl.SSLContext:
-    """The system's certificate authorities and Apple's own, which gsa.apple.com uses."""
-    context = ssl.create_default_context()
-    folder = resources.files(__package__) / "certs"  # also works inside a .pyz
-    for name in CERTS:
-        context.load_verify_locations(cadata=(folder / name).read_bytes())
-    return context
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """The headers identify this device, so they go only to the address that was asked for."""
-
-    def redirect_request(self, *args):
-        return None
-
-
 def https_send(timeout: float = 30, plain: bool = False) -> Send:
     """`plain` also allows http, for servers inside the home network."""
-    opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=tls_context()))
+    client = Client("Icestore", plain=plain)
 
     def send(method: str, url: str, headers: dict, body: bytes | None) -> tuple[int, dict, bytes]:
-        if not url.startswith(("https://", "http://") if plain else "https://"):
-            raise OSError("refusing an address without https")
-        request = urllib.request.Request(url, body, headers, method=method)
-        try:
-            try:
-                reply = opener.open(request, timeout=timeout)
-            except urllib.error.HTTPError as e:
-                reply = e
-            with reply:
-                data = reply.read(MAX_REPLY + 1)
-        except (http.client.HTTPException, ValueError) as e:
-            raise OSError("broken answer: %r" % e) from e
-        if len(data) > MAX_REPLY:
-            raise OSError("the answer is too long")
-        if getattr(reply, "length", None):  # what is still missing
-            raise OSError("the answer was cut off")
-        return reply.status, dict(reply.headers), data
+        # The headers identify this device, so they go only to the address that was asked for.
+        r = client.request(method, url, headers, body, timeout, MAX_REPLY, redirects=0)
+        return r.status, dict(r.headers), r.body
 
     return send
 
