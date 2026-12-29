@@ -48,7 +48,7 @@ class Server:
         self.page = {p.name: p.read_bytes() for p in (resources.files(__package__) / "page").iterdir()
                      if p.name.rpartition(".")[2] in TYPES}
         self._http: ThreadingHTTPServer | None = None
-        self._closing = threading.Event()
+        self.closing = threading.Event()
         self._lock = threading.Lock()
         log.secret(self.key)
 
@@ -64,7 +64,7 @@ class Server:
         return self.url
 
     def stop(self) -> None:
-        self._closing.set()
+        self.closing.set()
         with self._lock:
             self._http.shutdown()
             self._http.server_close()
@@ -85,7 +85,7 @@ class Server:
     def _watch(self) -> None:
         """iOS takes the port away from an app it suspends. Listens again on the same one."""
         last, count = time.monotonic(), 0
-        while not self._closing.wait(1):
+        while not self.closing.wait(1):
             now, count = time.monotonic(), count + 1
             slept, last = now - last > 3, now
             if slept or count % 5 == 0:
@@ -93,7 +93,7 @@ class Server:
 
     def repair(self) -> None:
         with self._lock:
-            if self._closing.is_set() or self.answers():
+            if self.closing.is_set() or self.answers():
                 return
             log.line("the page's port was lost; listening again")
             try:
@@ -137,6 +137,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _handle(self):
         self._left = 0
+        if self.server.owner.closing.is_set():  # a connection from before the end
+            self.close_connection = True
+            return
         try:
             self._answer()
         except _Refused as e:

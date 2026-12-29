@@ -1,0 +1,63 @@
+// Building blocks. Text from outside is only ever set as text, never as HTML.
+
+export function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (typeof value === "function") node.addEventListener(name, value);
+    else node.setAttribute(name, value === true ? "" : value);
+  }
+  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  return node;
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+const ICONS = {
+  store: ["M4 9.5 5.5 4h13L20 9.5", "M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0", "M5.5 13v7h13v-7"],
+  apps: ["M4 4h6.5v6.5H4z", "M13.5 4H20v6.5h-6.5z", "M4 13.5h6.5V20H4z", "M13.5 13.5H20V20h-6.5z"],
+  settings: ["M4 7h9", "M17 7h3", "M4 17h3", "M11 17h9", "M15 5v4", "M9 15v4"],
+};
+
+export function icon(name) {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of ICONS[name]) {
+    const path = document.createElementNS(SVG, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+let hide;
+
+export function notice(text, seconds = 6) {
+  clearTimeout(hide);
+  document.getElementById("notice").textContent = text;
+  if (text && seconds) hide = setTimeout(() => notice(""), seconds * 1000);
+}
+
+// A button that cannot be pressed twice and says why its work failed.
+export function button(label, work, style = "main") {
+  const node = el("button", {
+    type: "button", class: style, async click() {
+      node.disabled = true;
+      try {
+        await work();
+      } catch (e) {
+        notice(e.message);
+      } finally {
+        node.disabled = false;
+      }
+    },
+  }, label);
+  return node;
+}
+
+// One line of a list: a name, an explanation, and what can be done.
+export function row(name, text, ...actions) {
+  return el("li", {}, el("div", { class: "what" }, el("div", { class: "name" }, name),
+    text ? el("p", { class: "soft" }, text) : null), actions);
+}
