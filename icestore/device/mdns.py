@@ -35,8 +35,8 @@ def announcement(identity: HostIdentity, name: str, address: str, port: int, ttl
         _record(host, A, 1 | UNIQUE, ttl, socket.inet_aton(address))))
 
 
-def query(service: str, unicast: bool = False) -> bytes:
-    return struct.pack(">6H", 0, 0, 1, 0, 0, 0) + _name(service) + struct.pack(">HH", PTR, 1 | (UNIQUE if unicast else 0))
+def query(name: str, kind: int = PTR) -> bytes:
+    return struct.pack(">6H", 0, 0, 1, 0, 0, 0) + _name(name) + struct.pack(">HH", kind, 1)
 
 
 def parse(packet: bytes) -> list[Record]:

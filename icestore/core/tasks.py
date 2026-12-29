@@ -18,6 +18,7 @@ KEEP_FINISHED = 20
 MAX_ANSWER = 4096
 SECRET_KINDS = ("password", "code")
 UNKNOWN = "Something went wrong. The log has the details."
+DEVICE = "The connection to the device failed. Check that the loopback VPN is on, then try again."
 
 
 class Cancelled(Exception):
@@ -31,6 +32,10 @@ class UserError(Exception):
         super().__init__(text)
         self.text = text
         self.action = action
+
+
+class DeviceError(Exception):
+    """Talking to the device failed. The user gets a general text, the log gets this one."""
 
 
 @dataclass
@@ -176,6 +181,9 @@ class Task:
         except NetError as e:
             log.line("%s: %s: %s" % (self.kind, e.kind, e))
             error = {"text": "The connection failed: %s." % e, "action": "log"}
+        except DeviceError as e:
+            log.line("%s: %s: %s" % (self.kind, type(e).__name__, e))
+            error = {"text": DEVICE, "action": "log"}
         except Exception as e:
             log.line("%s failed: %s" % (self.kind, traceback.format_exc()))
             error = {"text": UNKNOWN, "action": "log"}
