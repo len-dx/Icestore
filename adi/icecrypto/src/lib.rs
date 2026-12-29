@@ -1,7 +1,7 @@
 //! Icestore's cryptography where Python's `cryptography` does not exist: in the native iOS app.
 //!
-//! One C function, so that Python can call it through ctypes. The input holds the operation's fields, each with its
-//! length (32 bits, little-endian) in front. Nothing here may panic: that would end the app.
+//! `call` is one C function in ../ffi, so that Python can use it through ctypes. The input holds the operation's fields,
+//! each with its length (32 bits, little-endian) in front.
 
 use aes_gcm::AesGcm;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
@@ -22,29 +22,12 @@ use x25519_dalek::{PublicKey, StaticSecret};
 const INPUT: i64 = -1;
 /// The data does not fit the key.
 const REFUSED: i64 = -2;
-/// The output is longer than the room for it.
-const ROOM: i64 = -3;
 
-type Answer = Result<Vec<u8>, i64>;
+pub type Answer = Result<Vec<u8>, i64>;
 
-/// # Safety
-/// `input` holds `input_len` bytes, and `out` has room for `room`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ice_crypto(op: u32, input: *const u8, input_len: usize, out: *mut u8, room: usize) -> i64 {
-    if input.is_null() || out.is_null() {
-        return INPUT;
-    }
-    // SAFETY: the caller promises it.
-    let input = unsafe { std::slice::from_raw_parts(input, input_len) };
-    match fields(input).ok_or(INPUT).and_then(|f| run(op, &f)) {
-        Err(code) => code,
-        Ok(answer) if answer.len() > room => ROOM,
-        Ok(answer) => {
-            // SAFETY: there is room for it, and it is a buffer of our own.
-            unsafe { std::ptr::copy_nonoverlapping(answer.as_ptr(), out, answer.len()) };
-            answer.len() as i64
-        }
-    }
+/// `data`: the operation's fields as `fields` reads them.
+pub fn call(op: u32, data: &[u8]) -> Answer {
+    run(op, &fields(data).ok_or(INPUT)?)
 }
 
 fn fields(mut data: &[u8]) -> Option<Vec<&[u8]>> {

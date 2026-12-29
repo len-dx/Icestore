@@ -92,7 +92,8 @@ class App:
             platform.python_version()))
 
     def state(self) -> dict:
-        return {"version": __version__, "setup": self.setup_state(), "accounts": self.account.state(),
+        return {"version": __version__, "native": bool(self.host.own_identifier),
+                "setup": self.setup_state(), "accounts": self.account.state(),
                 "device": self.device.state(), "apps": self.library.state(), "store": self.shop.state(),
                 "jit": self.jit.state(), "anisette": {"registered": self._registered, "server": self._server}}
 

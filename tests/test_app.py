@@ -17,7 +17,14 @@ from icestore.host.base import MainThread
 class FakeHost:
     name, version, own_identifier = "test", "1", ""
 
+    def notify(self, title, text):
+        return False
+
+    def remind(self, moments):
+        self.reminders = moments
+
     def __init__(self, folder):
+        self.kept = False
         self.data_dir, self.main, self.shown = folder, MainThread(), []
 
     def show_page(self, url):

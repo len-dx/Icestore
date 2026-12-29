@@ -42,6 +42,12 @@ class Host(Protocol):
     def keep_running(self, on: bool) -> None:
         """While another app is in front, for as long as that app needs Icestore."""
 
+    def notify(self, title: str, text: str) -> bool:
+        """Shows this over the app that is in front. False where that is not possible."""
+
+    def remind(self, moments: list[tuple[float, str, str]]) -> None:
+        """Notifications for later, as (when, title, text), instead of those given before."""
+
     def interfaces(self) -> str:
         """What `ifconfig` prints; empty when that is not known."""
 

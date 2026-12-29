@@ -7,7 +7,7 @@ import pytest
 from icestore.core import crypto, crypto_library, crypto_native
 from icestore.host.base import dist
 
-LIBRARY = next((p for n in ("icecrypto.dll", "libicecrypto.so", "libicecrypto.dylib") if (p := dist() / n).is_file()), None)
+LIBRARY = next((p for n in ("icestore_ffi.dll", "libicestore_ffi.so", "libicestore_ffi.dylib") if (p := dist() / n).is_file()), None)
 if LIBRARY:
     crypto_native.load(str(LIBRARY))
 if os.environ.get("ICESTORE_CRYPTO") == "native":

@@ -16,7 +16,7 @@ from icestore.core.tasks import Button, Cancelled, Field, Question, Task, UserEr
 from icestore.device.record import PairingRecord, WrongPairingFile
 from icestore.web.api import Request
 
-from .registry import Installed, read
+from .registry import Installed, encode, read
 
 if TYPE_CHECKING:
     from icestore.app import App
@@ -41,7 +41,7 @@ class Contents:
 def seal(c: Contents, password: str) -> bytes:
     data = json.dumps({
         "version": __version__, "keys": {t: _b64(k) for t, k in c.keys.items()}, "about": c.about,
-        "pairing": _b64(c.pairing.to_plist()) if c.pairing else "", "apps": [asdict(a) for a in c.apps],
+        "pairing": _b64(c.pairing.to_plist()) if c.pairing else "", "apps": [encode(a) for a in c.apps],
         "sources": c.sources}).encode()
     salt, nonce = os.urandom(SALT), os.urandom(NONCE)
     return START + salt + nonce + crypto.chacha_seal(_key(password, salt), nonce, data, START)
@@ -182,6 +182,7 @@ class TransferPart:
         if "apps" in choose:
             for a in self._new_apps(c):
                 app.library.registry.put(a)
+            app.library.tidy()
             done.append("apps")
         if "sources" in choose:
             app.shop.catalog.restore(c.sources)

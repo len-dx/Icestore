@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from .core import log
 from .core.net import NetError
 from .core.tasks import Button, Cancelled, DeviceError, Question, Task, UserError
+from .device import route
 from .library import install, livecontainer, options, partners, refresh
 from .library.catalog import links
 from .library.registry import Installed, Registry
@@ -23,6 +24,8 @@ if TYPE_CHECKING:
 
 DOWNLOADS = "downloads"
 MAX_PART = 200 << 20  # an added library or an icon
+SOON = 3 * 86400   # expires in less than that
+REMIND = (2 * 86400, 12 * 3600)  # before the first app expires
 RESUMED = ("install", "refresh", "update")
 PAIRING = "has_pairing"  # in Installed.more
 # What can be done with one app, by route: the task's kind and its work.
@@ -77,6 +80,7 @@ class LibraryPart:
             if isinstance(keep.get("app"), dict):
                 used.add(str(keep["app"].get("icon") or ""))
         self.registry.tidy(self.shelf, used)
+        self.app.host.remind(reminders(self.registry.all(), time.time()))
 
     def sweep(self) -> None:
         """What an earlier run left behind."""
@@ -175,6 +179,13 @@ class LibraryPart:
         ids = [i for i in identifiers if isinstance(i, str)] if isinstance(identifiers, list) else None
         return self.app.tasks.start("refresh", {"ids": ids}, self.refresh_work)
 
+    def background(self) -> Task | None:
+        """While the native app is not open: refreshes what expires soon if that is possible without the user."""
+        soon = [a.identifier for a in self.registry.all() if a.expires - time.time() < SOON]
+        if not soon or not self.app.device.record or self.app.tasks.active() or route.check(self.app.host, 0) != "ready":
+            return None
+        return self.app.tasks.start("refresh", {"ids": soon}, self.refresh_work, unattended=True)
+
     def refresh_work(self, task: Task) -> dict:
         done = refresh.run(self.app, task, task.args.get("ids"))
         return {"text": done.line(time.time()), "complete": not done.skipped, "refreshed": len(done.refreshed)}
@@ -272,6 +283,17 @@ class LibraryPart:
         self.app.tasks.forget(saved["id"])
         log.line("%s: goes on after %s" % (saved["kind"], saved["stage"]))
         return task.public()
+
+
+def reminders(apps: list[Installed], now: float) -> list[tuple[float, str, str]]:
+    first = min((a.expires for a in apps if a.expires > now), default=0)
+    names = [a.name for a in apps if now < a.expires < first + 86400]
+    if not names:
+        return []
+    title = "%s expires soon" % names[0] if len(names) == 1 else "%d apps expire soon" % len(names)
+    text = "They work" if len(names) > 1 else "It works"
+    return [(first - before, title, "%s until %s. Open Icestore to refresh." % (text, install.day(first)))
+            for before in REMIND if first - before > now]
 
 
 def _actions(a: Installed) -> list[dict]:

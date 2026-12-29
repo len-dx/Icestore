@@ -26,6 +26,14 @@ def test_one_entry_is_one_line():
     assert len(log.tail()) == 1 and log.tail()[0].endswith("a b c")
 
 
+def test_log_drops_link_contents(tmp_path):
+    path = tmp_path / "log"
+    log.keep_in(path)
+    log.line("opening https://example.org/private?token=short and icestore://source?url=private")
+    for text in (log.tail()[-1], path.read_text()):
+        assert "opening" in text and "private" not in text and "short" not in text
+
+
 def test_log_survives_a_restart(tmp_path):
     path = tmp_path / "log"
     log.keep_in(path)

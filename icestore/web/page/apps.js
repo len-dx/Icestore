@@ -40,7 +40,8 @@ function appSheet(app, update) {
     el("div", { class: "buttons" },
       update ? act("Update", () => startTask("update", { ids: [app.id] })) : null,
       act("Refresh", () => startTask("refresh", { ids: [app.id] }), update ? "plain" : "main"),
-      ...app.actions.map((a) => act(a.label, () => startTask(`${path(app)}/${a.do}`), "plain")),
+      ...app.actions.filter((a) => !state.now.native || a.do !== "certificate")
+        .map((a) => act(a.label, () => startTask(`${path(app)}/${a.do}`), "plain")),
       app.file ? act("Change or install again", () => startTask(path(app) + "/change"), "plain") : null,
       act("Delete", () => startTask(path(app) + "/remove"), "danger"),
       button("Close", closeSheet, "plain")));

@@ -8,10 +8,11 @@ from dataclasses import dataclass
 
 from . import der
 from .crypto import CryptoError, NoKey
+from .linked import Function, LinkedError
 
 CBC_OPEN, CBC_SEAL, GCM_OPEN, CHACHA_SEAL, CHACHA_OPEN, ED_PUBLIC, ED_SIGN, ED_VALID, X_PUBLIC, X_SHARED, RSA_NEW, \
     RSA_PUBLIC, RSA_SIGN = range(1, 14)
-INPUT, REFUSED = -1, -2
+REFUSED = -2
 SPARE = 4096  # an answer is never longer than its question by more than that
 _function = None
 
@@ -19,23 +20,19 @@ _function = None
 def load(path: str | None = None) -> None:
     """`path`: of the library; None when it is a part of the running program."""
     global _function
-    f = ctypes.CDLL(path).ice_crypto
-    f.restype = ctypes.c_int64
-    f.argtypes = [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t]
-    _function = f
+    _function = Function("ice_crypto", ctypes.c_uint32, path=path)
 
 
 def _call(op: int, *fields: bytes) -> bytes:
     if not _function:
         load()
     question = b"".join([part for f in fields for part in (struct.pack("<I", len(f)), f)])
-    out = ctypes.create_string_buffer(len(question) + SPARE)
-    n = _function(op, question, len(question), out, len(out))
-    if n == REFUSED:
-        raise CryptoError("the data does not fit the key")
-    if n < 0:
-        raise ValueError("the input cannot be used")
-    return ctypes.string_at(out, n)
+    try:
+        return _function(op, data=question, room=len(question) + SPARE)
+    except LinkedError as e:
+        if e.code == REFUSED:
+            raise CryptoError("the data does not fit the key") from None
+        raise ValueError("the input cannot be used") from None
 
 
 def hkdf_sha512(ikm: bytes, salt: bytes, info: bytes, length: int = 32) -> bytes:

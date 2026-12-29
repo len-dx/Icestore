@@ -23,7 +23,7 @@ from icestore.sign.profile import read as read_profile
 from . import options as choices
 from . import partners
 from .connection import Connection
-from .registry import Installed
+from .registry import Installed, encode
 from .registry import read as read_record
 
 if TYPE_CHECKING:
@@ -209,7 +209,7 @@ def deliver(app: "App", task: Task, connection: Connection, record: Installed, k
         if before and not registry.get(record.identifier):
             _ask_to_replace(task, record)
         if own:
-            app.store.write_json(OWN, {"app": asdict(record), "task": task.id})
+            app.store.write_json(OWN, {"app": encode(record), "task": task.id})
         try:
             _send(task, connection, record, file, keep, before.path if before else "")
         finally:
@@ -231,14 +231,19 @@ def finish_own(app: "App") -> None:
     if not isinstance(saved, dict):
         return
     record = read_record(saved.get("app"))
+    if not record or not app.host.own_identifier or record.identifier != app.host.own_identifier:
+        app.store.remove(OWN)
+        return
     try:
         uuid = read_profile(app.host.own_profile()).uuid
     except ValueError:
         uuid = ""
-    if record and uuid and any(p.get("uuid") == uuid for p in record.profiles.values()):
+    if uuid and any(isinstance(p, dict) and p.get("uuid") == uuid for p in record.profiles.values()):
         record.installed_at = time.time()
         app.library.registry.put(record)
-        app.tasks.forget(saved.get("task"))
+        for task in app.tasks.interrupted():
+            if task["id"] == saved.get("task"):
+                app.tasks.forget(task["id"])
         log.line("install: Icestore replaced itself")
     else:
         log.line("install: Icestore did not replace itself")

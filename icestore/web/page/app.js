@@ -67,6 +67,8 @@ registerView("settings", (now) => [
       fileButton("Import", (file) => startTask("certificates/import", file))) : null),
   el("h2", {}, "This device"),
   deviceRows(now),
+  now.native && el("p", { class: "soft" },
+    "iOS decides when background refresh runs. It needs Wi-Fi and the loopback VPN. Check My Apps before expiry."),
   el("h2", {}, "Anisette"),
   el("p", { class: "soft" }, "Apple wants proof that a sign-in comes from a real machine."),
   el("ul", { class: "rows" },

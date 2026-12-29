@@ -5,5 +5,11 @@ MIT-licensed projects and their documentation:
 - os-findmy-e (commit 374d838)
 - idevice, by jkcoxson
 
-Icestore contains no Apple software. It downloads Apple's CoreADI from Apple
+Icestore does not bundle CoreADI. It downloads Apple's CoreADI from Apple
 to the user's own device when it is first needed.
+
+The native build embeds CPython via BeeWare Python-Apple-support
+(https://github.com/beeware/Python-Apple-support) and uses the Mozilla
+CA bundle distributed by certifi (MPL-2.0). Source and license:
+https://github.com/certifi/python-certifi
+https://www.mozilla.org/MPL/2.0/

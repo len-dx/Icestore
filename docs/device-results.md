@@ -42,3 +42,27 @@ Offline `status` call, 913,882 instructions, with CoreADI downloaded from Apple 
 `wasmkit run FILE` does not exist there. With 2 MB of input it did not return within the output
 we got, so whether a time limit ends a stuck command in a-Shell is open. `wasm` was not reached.
 Not tested yet: `otp` and registering on the phone, and a-Shell mini.
+
+## End-to-end checklist — pending, no results claimed
+
+Use a disposable test app with a visible saved value. Record versions, network,
+elapsed time and errors without account details, pairing files or sign-in codes.
+
+- [ ] Start the release archive in full a-Shell. Stop and reopen with `icestore`.
+      Verify a stalled command times out and the page remains usable.
+- [ ] After approval, test local registration, two codes, sign-in and 2FA.
+      Verify sign-out, then sign in again. Check logs for private data.
+- [ ] Check the Clash Mi profile handoff and file fallback. Pair on Wi-Fi,
+      check Picture in Picture and import a pairing file on the same device.
+- [ ] Install on Wi-Fi, save a value, refresh all and verify the value survives.
+- [ ] Repeat install and refresh all with mobile data followed by Airplane Mode
+      and the loopback VPN. Verify the saved value again.
+- [ ] Close a-Shell after signing, reopen, resume and confirm a single install.
+      Try a Shortcut refresh and check progress. Delete the test app.
+- [ ] Check source import, cancellation of an external link and app updates.
+      Test optional JIT and partner-app features only with compatible apps.
+- [ ] Run macOS signature checks and the native simulator suite. Install the
+      resulting IPA through a-Shell. Check the encrypted Move round trip,
+      sign-in, Files import, local page recovery and notification permissions.
+- [ ] Check native refresh on both networks, background expiration, reminders,
+      self-refresh last, restart confirmation and recovery from a-Shell.

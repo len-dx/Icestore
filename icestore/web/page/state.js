@@ -2,7 +2,8 @@
 
 import { notice } from "./ui.js";
 
-const LOST = "Icestore is not running any more. Go to a-Shell, type icestore and press Return.";
+const lost = () => current?.native ? "Icestore stopped responding. Reopen the app." :
+  "Icestore is not running any more. Go to a-Shell, type icestore and press Return.";
 const listeners = new Set();
 let current = null;
 let text = "";
@@ -15,11 +16,12 @@ export async function api(method, path, body) {
   try {
     reply = await fetch("api/" + path, {
       method,
+      signal: AbortSignal.timeout(body instanceof Blob ? 600000 : 30000),
       headers: body === undefined || body instanceof Blob ? {} : { "Content-Type": "application/json" },
       body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
-    throw new Error(LOST);
+    throw new Error(lost());
   }
   const answer = await reply.json().catch(() => null);
   if (!reply.ok) throw new Error(answer?.error?.text ?? "Icestore could not do this.");
@@ -35,7 +37,7 @@ async function refresh() {
     next = await api("GET", "state");
   } catch {
     failures += 1;
-    if (failures === 3) notice(LOST, 0);
+    if (failures === 3) notice(lost(), 0);
   }
   if (next) {
     if (failures >= 3) notice("");

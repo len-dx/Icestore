@@ -69,6 +69,7 @@ class Task:
     def __init__(self, owner: "Tasks", kind: str, args: dict, keep: dict | None = None):
         self.id = secrets.token_hex(8)
         self.kind = kind
+        self.unattended = False  # nobody can answer now
         self.args = args
         self.keep = dict(keep or {})
         self.state: Literal["running", "asking", "done", "failed", "cancelled"] = "running"
@@ -100,7 +101,7 @@ class Task:
     def ask(self, question: Question, settled: Callable[[], bool] | None = None) -> dict:
         """Waits for the user. The answer holds every field's value, and "button". `settled` is asked every
         second: once it says yes the question goes away by itself and the answer is empty."""
-        if self._owner.nobody_answers:
+        if self.unattended or self._owner.nobody_answers:
             raise UserError("Icestore needs you: %s. Open Icestore for that." % question.title.rstrip("."))
         with self._changed:
             self._check()
@@ -220,10 +221,11 @@ class Tasks:
         self._old = self._left_over()
 
     def start(self, kind: str, args: dict, run: Callable[[Task], object], keep: dict | None = None,
-              alone: bool = True) -> Task:
+              alone: bool = True, unattended: bool = False) -> Task:
         """`args` and `keep` go to disk: never put a password or code there. Tasks that use the
         device or Apple run one at a time (`alone`), in the order they came."""
         task = Task(self, kind, args, keep)
+        task.unattended = unattended
         with self._lock:
             self._tasks[task.id] = task
             if alone:

@@ -45,5 +45,11 @@ class DesktopHost:
     def keep_running(self, on: bool) -> None:
         pass
 
+    def notify(self, title: str, text: str) -> bool:
+        return False
+
+    def remind(self, moments: list[tuple[float, str, str]]) -> None:
+        pass
+
     def interfaces(self) -> str:
         return ""

@@ -81,6 +81,12 @@ class AShellHost:
     def keep_running(self, on: bool) -> None:
         self._sound.play(on)
 
+    def notify(self, title: str, text: str) -> bool:
+        return False
+
+    def remind(self, moments: list[tuple[float, str, str]]) -> None:
+        pass
+
     def interfaces(self) -> str:
         try:
             return self.run(["ifconfig"], 10).stdout.decode(errors="replace")

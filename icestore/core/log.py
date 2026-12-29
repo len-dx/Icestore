@@ -10,6 +10,7 @@ KEEP = 2000
 MAX_FILE = 512 << 10
 HIDDEN = "[hidden]"
 _PATTERNS = [
+    re.compile(r"\b[a-z][a-z0-9+.-]{0,31}://\S+", re.I),                          # links may contain private query data
     re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"),                                  # e-mail address
     re.compile(r"\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}\b"),                            # device ID
     re.compile(r"\b[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\b"),      # UUID

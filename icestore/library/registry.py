@@ -118,9 +118,14 @@ class Registry:
         shelf.clean(set().union(also, *(a.files() for a in self.all())))
 
     def _save(self) -> None:
-        self._store.write_json(FILE, {"apps": [{**a.more, **{k: v for k, v in asdict(a).items() if k != "more"}}
-                                               for a in self._apps.values()]})
+        self._store.write_json(FILE, {"apps": [encode(a) for a in self._apps.values()]})
         self._seen = self._stamp()
+
+
+def encode(app: Installed) -> dict:
+    data = asdict(app)
+    extra = data.pop("more")
+    return {**extra, **data}
 
 
 def read(d) -> Installed | None:
@@ -131,6 +136,10 @@ def read(d) -> Installed | None:
             default = getattr(_EXAMPLE, name)
             if not isinstance(value, (int, float) if isinstance(default, float) else type(default)):
                 return None
+        if not isinstance(app.options.get("icon") or {}, dict) or not isinstance(app.options.get("libraries") or [], list):
+            return None
+        if not all(isinstance(item, str) for item in app.files()):
+            return None
         return app
     except (TypeError, AttributeError):
         return None

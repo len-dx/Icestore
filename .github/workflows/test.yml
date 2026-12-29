@@ -15,6 +15,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: rustup target add wasm32-wasip1
+      - run: rustup component add rust-src
       - run: pip install -e .[dev]
       - run: playwright install --with-deps webkit
       - run: python tools/build_adi.py

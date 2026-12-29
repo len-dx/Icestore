@@ -1,0 +1,39 @@
+name: Native iOS
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: brew install xcodegen
+      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - run: |
+          for target in aarch64-apple-ios aarch64-apple-ios-sim; do
+            cargo rustc --manifest-path adi/Cargo.toml --locked --profile app -p icestore-ffi --target "$target" --crate-type staticlib
+          done
+      - run: |
+          curl --fail --location --retry 3 --max-time 180 https://github.com/beeware/Python-Apple-support/releases/download/3.14-b16/Python-3.14-iOS-support.b16.tar.gz -o "$RUNNER_TEMP/python.tgz"
+          echo "6325ff19b7ec06d0d90b882903d24000ff6935f1e8936674a100c6115cca26f2  $RUNNER_TEMP/python.tgz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/python.tgz" -C ios --exclude 'Python.xcframework/lib/python3.14/test' \
+            --exclude 'Python.xcframework/lib/python3.14/idlelib' --exclude 'Python.xcframework/lib/python3.14/tkinter' \
+            --exclude 'Python.xcframework/lib/python3.14/ensurepip' Python.xcframework
+          python -m pip install certifi
+          python tools/build_ipa.py --certs "$(python -m certifi)"
+      - working-directory: ios
+        run: |
+          xcodegen generate
+          device=$(xcrun simctl list devices available -j | python -c 'import json,sys; print(next(d["udid"] for os,ds in json.load(sys.stdin)["devices"].items() if "iOS" in os for d in ds if d["name"].startswith("iPhone")))')
+          xcodebuild test -scheme Icestore -destination "id=$device" -parallel-testing-enabled NO
+          xcodebuild build -scheme Icestore -configuration Release -destination generic/platform=iOS -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO
+      - run: python tools/build_ipa.py --bundle "$RUNNER_TEMP/build/Build/Products/Release-iphoneos/Icestore.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Icestore-unsigned
+          path: dist/release/Icestore.ipa
+          if-no-files-found: error

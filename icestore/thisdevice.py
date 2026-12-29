@@ -137,7 +137,8 @@ class DevicePart:
         if not self.state()["can_pair"]:
             raise UserError("Below iOS 27 pairing needs a file from a computer.")
         task.step("pair", "Starting")
-        p = self.pairing = Pairing(self.app.store, self._network, lambda state: None)
+        p, host = Pairing(self.app.store, self._network, lambda state: None), self.app.host
+        self.pairing = p
         try:
             p.start()
             shown = None
@@ -145,7 +146,10 @@ class DevicePart:
                 now = p.state, p.code
                 if now != shown:
                     shown = now
-                    task.step("pair", "Type this code in Settings: " + p.code if p.state == "code" else TEXTS[p.state])
+                    text = "Type this code in Settings: " + p.code if p.state == "code" else TEXTS[p.state]
+                    task.step("pair", text)
+                    if host.notify("Pair with Icestore", text + "."):
+                        host.keep_running(True)  # Settings is in front from here on
                 task.check()
             if not p.record:
                 raise UserError(p.reason, "log")
@@ -153,6 +157,7 @@ class DevicePart:
         finally:
             p.stop()
             self.pairing = None
+            host.keep_running(False)
 
     def take(self, record: PairingRecord, about: dict) -> None:
         """From another Icestore on this device."""
