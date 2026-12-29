@@ -18,6 +18,7 @@ const LIBRARY: &str = "2eafc3c79c7f41a8afbfbeaaf23ee5dab5ad5bda55ec8e54dbc0ddf1d
 /// The account number ADI uses for "this computer, nobody signed in".
 const DSID: i64 = -2;
 const MIN_ENTROPY: usize = 1024;
+const MAX_INPUT: u64 = 32 << 20;
 
 struct Failure {
     kind: &'static str,
@@ -151,9 +152,18 @@ fn failed(f: Failure) -> Value {
     json!({"ok": false, "error": {"kind": f.kind, "code": f.code, "detail": f.detail}})
 }
 
+/// Unlike `std::fs::read` this never asks for the file's size, which wasm3 0.5 cannot answer.
+fn read(name: &str) -> Result<Vec<u8>, Failure> {
+    let mut data = Vec::new();
+    std::fs::File::open(name)
+        .and_then(|f| f.take(MAX_INPUT).read_to_end(&mut data))
+        .map_err(|e| input(format!("{name}: {e}")))?;
+    Ok(data)
+}
+
 fn stdio() -> std::io::Result<()> {
     let mut request = Vec::new();
-    std::io::stdin().read_to_end(&mut request)?;
+    std::io::stdin().take(MAX_INPUT).read_to_end(&mut request)?;
     let result = parse(&request).and_then(|r| {
         let library = decode("library", &r.library)?;
         let saved = if r.saved.is_empty() { None } else { Some(decode("saved", &r.saved)?) };
@@ -170,10 +180,8 @@ fn stdio() -> std::io::Result<()> {
 
 fn files() -> std::io::Result<()> {
     let result = (|| {
-        let request = std::fs::read("request.json").map_err(|e| input(format!("request.json: {e}")))?;
-        let r = parse(&request)?;
-        let library = std::fs::read("coreadi.bin").map_err(|e| input(format!("coreadi.bin: {e}")))?;
-        let (out, keep) = answer(&r, &library, std::fs::read("session.bin").ok())?;
+        let r = parse(&read("request.json")?)?;
+        let (out, keep) = answer(&r, &read("coreadi.bin")?, read("session.bin").ok())?;
         if let Some(k) = keep {
             std::fs::write("session.bin", k).map_err(|e| input(format!("session.bin: {e}")))?;
         }
