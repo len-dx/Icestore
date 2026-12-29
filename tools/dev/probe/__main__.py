@@ -104,7 +104,7 @@ def main():
     say("CoreADI verified, %.1f s" % (time.monotonic() - start))
     with zipfile.ZipFile(sys.argv[0]) as z:
         wasm = z.read(WASM)
-    for words in (["wasm3"], ["wasmkit"], ["wasmkit", "run"], ["wasm"]):
+    for words in (["wasm3"], ["wasmkit"], ["wasm"]):
         for stdio in (False, True):
             for change_folder in (False, True):
                 name = "%s %s %s" % (" ".join(words), "stdio" if stdio else "files", "chdir" if change_folder else "cwd")

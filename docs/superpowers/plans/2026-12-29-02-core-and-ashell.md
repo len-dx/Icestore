@@ -104,6 +104,8 @@ Only one task that uses the device or Apple runs at a time; others wait in order
 - `App(host)` holds `store, tasks, client, anisette`; `App.setup_state() -> dict` for the page
 - Commands: `icestore`, `icestore status`, `icestore stop`, `icestore log`, `icestore probe`
 
+Probe result (docs/device-results.md): `wasm3` and `wasmkit` both work with files and `cwd=`. Do not rely on `timeout=` to end a stuck command.
+
 `AShellHost.adi_runner()` picks the first of `wasm3`, `wasmkit`, `wasm` that passes a `status` self-test, first in file mode, then with `--stdio`, and remembers it with the a-Shell version. `running.json` holds port, key and process ID; a second start checks it answers, then opens it.
 
 - [ ] **Step 1: Failing tests** with a fake `subprocess`: `test_runner_falls_back_to_next_command`, `test_runner_falls_back_to_stdio`, `test_runner_choice_forgotten_on_new_ashell_version`, `test_second_start_opens_running_page`, `test_stale_running_file_is_ignored`, `test_url_with_spaces_or_quotes_is_encoded` (a-Shell splits arguments again), `test_first_run_downloads_coreadi_after_consent`.
