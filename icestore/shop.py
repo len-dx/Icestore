@@ -116,7 +116,8 @@ class StorePart:
                 bad.append("%s: %s" % (url, e))
         if not good:
             raise UserError("\n".join(bad[:10]))
-        lines = ["%s, %d app%s\n%s" % (s.name, len(s.apps), "" if len(s.apps) == 1 else "s", s.url) for s, _, _ in good[:20]]
+        lines = ["%s, %d app%s%s\n%s" % (s.name, len(s.apps), "" if len(s.apps) == 1 else "s", ", and %d that cannot be read"
+                                         % s.skipped if s.skipped else "", s.url) for s, _, _ in good[:20]]
         if len(good) > 20:
             lines.append("and %d more" % (len(good) - 20))
         if bad:

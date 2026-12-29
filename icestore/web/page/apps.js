@@ -25,7 +25,7 @@ export function appIcon(source, name) {
   return picture;
 }
 
-function appSheet(app) {
+function appSheet(app, update) {
   const act = (label, work, style) => button(label, async () => {
     closeSheet();
     await work();
@@ -33,23 +33,26 @@ function appSheet(app) {
   const until = new Date(app.expires * 1000).toLocaleString([], { dateStyle: "full", timeStyle: "short" });
   showSheet(app.name,
     el("p", { class: "text" }, [`Version ${app.version}`, app.id, `Works until ${until}`,
+      update && `Version ${update.version} is in ${update.source}`,
       app.account && `Signed with ${app.account}`,
       app.file ? "" : "Icestore does not have its file any more. To change it, install it again.",
     ].filter(Boolean).join("\n")),
     el("div", { class: "buttons" },
-      act("Refresh", () => startTask("refresh", { ids: [app.id] })),
+      update ? act("Update", () => startTask("update", { ids: [app.id] })) : null,
+      act("Refresh", () => startTask("refresh", { ids: [app.id] }), update ? "plain" : "main"),
       app.file ? act("Change or install again", () => startTask(path(app) + "/change"), "plain") : null,
       act("Delete", () => startTask(path(app) + "/remove"), "danger"),
       button("Close", closeSheet, "plain")));
 }
 
-function appRow(app) {
+function appRow(app, update) {
   const left = timeLeft(app.expires);
   return el("li", {}, appIcon(app.icon ? "api/" + path(app) + "/icon" : "", app.name),
     el("div", { class: "what" }, el("div", { class: "name" }, app.name),
       el("p", { class: left.bad ? "bad" : "soft" }, left.text),
+      update ? el("p", { class: "good" }, `Version ${update.version} is available`) : null,
       app.account ? el("p", { class: "soft" }, app.account) : null),
-    button("Manage", async () => appSheet(app), "plain", "Manage " + app.name));
+    button("Manage", async () => appSheet(app, update), "plain", "Manage " + app.name));
 }
 
 async function installFile(file) {
@@ -83,7 +86,7 @@ function linkSheet() {
 }
 
 const interruptedRow = (t) => row(
-  t.kind === "install" ? "Installing " + (t.name || "an app") : "Refreshing apps", "iOS stopped Icestore before this was done.",
+  t.kind === "install" ? "Installing " + (t.name || "an app") : t.kind === "update" ? "Updating apps" : "Refreshing apps", "iOS stopped Icestore before this was done.",
   button("Go on", () => startTask(`interrupted/${t.id}/resume`)),
   button("Dismiss", async () => {
     await api("POST", `interrupted/${t.id}/forget`, {});
@@ -92,6 +95,7 @@ const interruptedRow = (t) => row(
 
 export function appsView(now) {
   const { list, damaged } = now.apps;
+  const updates = new Map(now.store.updates.map((u) => [u.id, u]));
   const ready = now.setup.every((s) => s.done);
   return [
     now.interrupted.length ? el("ul", { class: "rows" }, now.interrupted.map(interruptedRow)) : null,
@@ -99,10 +103,11 @@ export function appsView(now) {
       "install them again to refresh them.") : null,
     ready ? null : el("p", {}, "Set up Icestore first. You do this once."),
     ready ? null : setupRows(now),
-    list.length ? el("ul", { class: "rows apps" }, list.map(appRow)) : null,
+    list.length ? el("ul", { class: "rows apps" }, list.map((a) => appRow(a, updates.get(a.id)))) : null,
     ready && !list.length ? el("p", {}, "No apps yet. Choose an IPA file, or enter the address of one.") : null,
     el("div", { class: "actions" },
-      list.length ? button("Refresh all", () => startTask("refresh")) : null,
+      updates.size ? button("Update all", () => startTask("update")) : null,
+      list.length ? button("Refresh all", () => startTask("refresh"), updates.size ? "plain" : "main") : null,
       ready ? fileButton("Install from a file", installFile, list.length ? "plain" : "main") : null,
       ready ? button("From a link", async () => linkSheet(), "plain") : null),
   ];

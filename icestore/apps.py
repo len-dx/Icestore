@@ -51,8 +51,9 @@ class LibraryPart:
     def state(self) -> dict:
         accounts = {a.id: a.shown for a in self.app.account.accounts.list()}
         return {"list": [{
-            "id": a.identifier, "name": a.name, "version": a.version, "expires": a.expires, "icon": bool(a.icon),
-            "account": accounts.get(a.account_id, "") if len(accounts) > 1 else "", "file": bool(self.shelf.path(a.ipa))}
+            "id": a.identifier, "original": a.original, "name": a.name, "version": a.version, "expires": a.expires,
+            "icon": bool(a.icon), "account": accounts.get(a.account_id, "") if len(accounts) > 1 else "",
+            "file": bool(self.shelf.path(a.ipa))}
             for a in self.registry.all()], "storage": self.shelf.size(), "damaged": self.registry.damaged}
 
     def tidy(self) -> None:

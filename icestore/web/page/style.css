@@ -75,6 +75,7 @@ p { margin: 0 0 0.75rem; max-width: 65ch; }
 .rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.8rem 1rem; }
 .rows > li + li { border-top: 1px solid var(--line); }
 .rows .what { flex: 1 1 11rem; min-width: 0; }
+.wide .what { flex-basis: 100%; }
 .rows .what p { margin: 0.1rem 0 0; font-size: 0.9rem; }
 .rows .name { font-weight: 600; }
 .numbers { font-variant-numeric: tabular-nums; }
@@ -85,9 +86,27 @@ span.app-icon { display: grid; place-items: center; background: var(--tint); col
 .apps .what { flex-basis: 0; }
 .apps button { flex: none; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.25rem; }
+.actions.top { margin: 0 0 1.25rem; }
 .rows + .rows, .rows + p { margin-top: 1.25rem; }
 
-button, input, select { font: inherit; color: inherit; }
+.app-head { display: flex; align-items: center; gap: 1rem; margin: 1.25rem 0 1rem; }
+.app-head h1, .app-head p { margin: 0; }
+.app-head h1 { font-size: 1.45rem; }
+.app-head .app-icon { width: 4.75rem; height: 4.75rem; }
+h1:focus { outline: none; }
+.back { margin-bottom: 1rem; }
+.text { white-space: pre-line; }
+.filters { display: flex; gap: 0.6rem; margin-bottom: 1rem; }
+.filters select { flex: 1 1 0; min-width: 0; }
+.shots { display: flex; gap: 0.75rem; overflow-x: auto; margin: 0 0 1.25rem; padding-bottom: 0.4rem; }
+.shot { flex: none; width: 11rem; height: 23.8rem; border-radius: 1rem; background: var(--tint); object-fit: contain; }
+.news { list-style: none; margin: 0; padding: 0 0 1rem; }
+.news li + li { margin-top: 1.25rem; }
+.news .name { font-weight: 600; }
+.end { height: 1px; }
+a { color: var(--accent); }
+
+button, input, select, textarea { font: inherit; color: inherit; }
 
 button {
   min-height: 2.75rem;
@@ -110,17 +129,20 @@ button.danger { background: var(--surface); color: var(--danger); border-color: 
 button:disabled { opacity: 0.55; cursor: default; }
 
 label { display: block; margin: 0 0 1rem; font-weight: 600; }
-label > input, label > select {
+label > input, label > select, label > textarea { margin-top: 0.3rem; }
+label > input, label > select, label > textarea, .search, .filters select {
   display: block;
   width: 100%;
   min-height: 2.75rem;
-  margin-top: 0.3rem;
   padding: 0.5rem 0.75rem;
   font-weight: 400;
   background: var(--back);
   border: 1px solid var(--soft);
   border-radius: 0.6rem;
 }
+.search { margin-bottom: 1rem; background: var(--surface); }
+.filters select { background: var(--surface); }
+textarea { resize: vertical; }
 label.check { display: flex; align-items: center; gap: 0.6rem; font-weight: 400; min-height: 2.75rem; }
 label.check > input { width: 1.4rem; min-height: 1.4rem; margin: 0; flex: none; }
 
@@ -194,7 +216,6 @@ dialog[open] { animation: rise 220ms cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes rise { from { transform: translateY(2.5rem); } }
 dialog h2 { margin: 0 0 0.6rem; font-size: 1.3rem; }
 dialog progress { width: 100%; height: 0.6rem; margin: 0.25rem 0 1rem; }
-dialog .text { white-space: pre-line; }
 dialog .failed { color: var(--danger); font-weight: 600; }
 .buttons { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
 .buttons button { flex: 1 1 8rem; }

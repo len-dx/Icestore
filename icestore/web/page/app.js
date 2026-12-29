@@ -3,6 +3,7 @@
 import { appsView } from "./apps.js";
 import { api, state } from "./state.js";
 import { deviceRows } from "./setup.js";
+import { openStore, storeRoot, updateStore } from "./store.js";
 import { showLog, startTask } from "./tasks.js";
 import { button, el, fileButton, icon, row, size } from "./ui.js";
 
@@ -25,6 +26,7 @@ function select(name) {
   draw(state.now);
   view.focus();
   scrollTo(0, 0);
+  if (name === "store") openStore();
 }
 
 function draw(now) {
@@ -33,6 +35,11 @@ function draw(now) {
     else b.removeAttribute("aria-current");
   }
   if (!now) return;
+  if (tab === "store") {
+    if (view.firstChild !== storeRoot) view.replaceChildren(storeRoot);
+    updateStore(now);
+    return;
+  }
   // A running task changes the state several times a second; the tab is drawn again only for its own part.
   const { tasks, ...rest } = now;
   const key = tab + JSON.stringify(rest);
@@ -40,11 +47,6 @@ function draw(now) {
   drawn = key;
   view.replaceChildren(el("h1", {}, TABS[tab]), ...views[tab](now).filter(Boolean));
 }
-
-registerView("store", () => [
-  el("p", {}, "The store is not part of this version yet."),
-  el("p", { class: "soft" }, "Later you will add sources here and get apps and updates from them."),
-]);
 
 registerView("apps", appsView);
 
@@ -87,4 +89,4 @@ for (const [name, label] of Object.entries(TABS)) {
 addEventListener("tab", (e) => select(e.detail));
 draw(null);
 state.subscribe(draw);
-state.refresh();
+state.refresh().then(openStore); // also for the updates in My Apps

@@ -46,6 +46,7 @@ class Rig:
         self.more = {"version": "1.2.3", "accounts": [], "anisette": {"registered": False, "server": ""},
                      "device": {"paired": False, "name": "", "ios": "", "vpn": False, "can_pair": True, "pairing": None},
                      "apps": {"list": [], "storage": 0, "damaged": False},
+                     "store": {"revision": 0, "busy": False, "sources": [], "updates": []},
                      "setup": [{"id": "library", "name": "Apple's library", "text": "Needed for signing in.", "done": False, "button": "Download",
              "start": "anisette/setup"}]}
         self.work = lambda t: {"text": "All good"}
