@@ -232,6 +232,17 @@ def test_pip_requested_before_play_in_same_tap(pairing):
     assert box[0] != "none" and box[1] == "visible" and pairing.problems == []
 
 
+def test_reopen_picture_with_active_code(pairing):
+    p = pairing.page
+    pairing.more["device"]["pairing"] = {"state": "code", "code": "012345"}
+    p.evaluate("CanvasRenderingContext2D.prototype.fillText = text => window.lastText = text")
+    p.get_by_role("button", name="Show the code over Settings").click()
+    assert p.evaluate("window.lastText") == "012 345"
+    expect(p.get_by_text("Pairing code: 012345")).to_be_visible()
+    pairing.more["device"]["pairing"] = None
+    expect(p.get_by_text("Pairing code: 012345")).to_have_count(0)
+
+
 def test_ios_26_offers_file_only(pairing):
     p = pairing.page
     expect(p.get_by_role("button", name="Use a file")).to_be_visible()

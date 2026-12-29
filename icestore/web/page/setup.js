@@ -19,7 +19,10 @@ export function pairButton(label, style) {
 const pairFile = (label) => fileButton(label, (file) => startTask("pairing/import", file));
 
 function pairActions(device, label, style) {
-  if (device.pairing) return [pictureIsOpen() ? null : button("Show the code over Settings", async () => openPicture(), "plain")];
+  if (device.pairing) return [
+    device.pairing.state === "code" ? el("strong", {}, "Pairing code: " + device.pairing.code) : null,
+    pictureIsOpen() ? null : button("Show the code over Settings", async () => openPicture(), "plain"),
+  ];
   return [device.can_pair ? pairButton(label, style) : null, pairFile(device.can_pair ? "Use a file" : "Choose the file")];
 }
 

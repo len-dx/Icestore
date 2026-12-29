@@ -65,7 +65,7 @@ function tick() {
 export function openPicture() {
   clearTimeout(ending);
   clearInterval(timer);
-  shown = { state: "announcing", code: "" };
+  shown = state.now?.device?.pairing ?? { state: "announcing", code: "" };
   timer = setInterval(tick, 250);
   state.stayAwake(true);
   draw();

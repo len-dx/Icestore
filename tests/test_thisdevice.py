@@ -88,11 +88,14 @@ def test_pair_from_settings_then_check(app, device):
     assert all(x["done"] for x in again.state()["setup"][-2:])
 
 
-def test_pairing_can_be_stopped(app):
+def test_pairing_can_be_stopped(app, monkeypatch):
+    monkeypatch.setattr(app.host, "notify", lambda *args: False)
     t = start(app, "pair")
-    until(lambda: app.device.pairing and app.device.pairing.state == "announcing")
+    until(lambda: "Pair with Icestore" in t.text)
+    assert app.host.kept
     t.cancel()
     assert t.wait(10) and t.state == "cancelled" and app.device.pairing is None
+    assert not app.host.kept
 
 
 def test_no_wifi(app, monkeypatch):

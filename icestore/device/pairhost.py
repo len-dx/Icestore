@@ -173,6 +173,7 @@ class Pairing:
             log.line("pairing: another device tried to connect")
             sock.close()
             return True
+        log.line("pairing: local connection accepted")
         self._hang_up()
         self._session = sock
         threading.Thread(target=self._talk, args=(sock,), name="pairing-session", daemon=True).start()
@@ -259,6 +260,7 @@ class Pairing:
         self._tries += 1
         self.code = "%06d" % secrets.randbelow(1_000_000)
         log.secret(self.code)
+        log.line("pairing: code ready")
         self._set("code")
         return self.code
 

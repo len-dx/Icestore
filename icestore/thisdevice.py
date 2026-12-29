@@ -141,6 +141,8 @@ class DevicePart:
         self.pairing = p
         try:
             p.start()
+            # a-Shell cannot post notifications, but still needs to run behind Settings.
+            host.keep_running(True)
             shown = None
             while not p.wait(0.2):
                 now = p.state, p.code
@@ -148,8 +150,7 @@ class DevicePart:
                     shown = now
                     text = "Type this code in Settings: " + p.code if p.state == "code" else TEXTS[p.state]
                     task.step("pair", text)
-                    if host.notify("Pair with Icestore", text + "."):
-                        host.keep_running(True)  # Settings is in front from here on
+                    host.notify("Pair with Icestore", text + ".")
                 task.check()
             if not p.record:
                 raise UserError(p.reason, "log")
