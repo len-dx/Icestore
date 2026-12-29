@@ -1,0 +1,18 @@
+[project]
+name = "icestore"
+version = "0.1.0"
+description = "Sign and install iOS apps on the device itself"
+requires-python = ">=3.13"
+license = "MIT"
+dependencies = ["cryptography==3.4.8"]
+
+[project.optional-dependencies]
+dev = ["pytest", "unicorn", "capstone"]
+
+[tool.setuptools.packages.find]
+include = ["icestore*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--import-mode=importlib"

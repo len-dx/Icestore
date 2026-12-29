@@ -1,0 +1,9 @@
+Icestore is written from scratch. Protocol facts were learned from these
+MIT-licensed projects and their documentation:
+
+- BariStore (commit 0063e230)
+- os-findmy-e (commit 374d838)
+- idevice, by jkcoxson
+
+Icestore contains no Apple software. It downloads Apple's CoreADI from Apple
+to the user's own device when it is first needed.
