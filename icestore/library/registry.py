@@ -32,6 +32,7 @@ class Installed:
     source: str = ""                                     # the address of the source it came from
     signer: str = ""                                     # as iOS names it
     installed_at: float = 0
+    released: float = 0                                  # the date the source gives this version
     more: dict = field(default_factory=dict)             # what a newer version of Icestore wrote
 
     def files(self) -> set[str]:
@@ -134,4 +135,4 @@ def _read(d) -> Installed | None:
         return None
 
 
-_EXAMPLE = Installed("", "", "", "", "", "", "", "", 0.0, installed_at=0.0)
+_EXAMPLE = Installed("", "", "", "", "", "", "", "", 0.0, installed_at=0.0, released=0.0)

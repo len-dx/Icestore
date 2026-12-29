@@ -1,10 +1,10 @@
 """Renews apps before they expire. Mostly a new profile is enough; else the app is signed and installed again.
-Its version and data stay as they are."""
+Its data stays, and so does its version, unless a newer one was asked for."""
 
 import copy
 import time
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from dataclasses import asdict, dataclass, field
+from typing import TYPE_CHECKING, Callable
 
 from icestore.apple.errors import Throttled
 from icestore.core import log
@@ -13,12 +13,13 @@ from icestore.core.tasks import Button, Cancelled, DeviceError, Question, Task, 
 from icestore.core.types import BundleNeed
 from icestore.device import apps
 from icestore.device.apps import DeviceApp
-from icestore.sign.ipa import Ipa
+from icestore.sign import signer
+from icestore.sign.ipa import Ipa, peek
 from icestore.sign.profile import read as read_profile
 
 from . import options as choices
 from .connection import Connection
-from .install import Developer, Given, deliver, enough_space, forget, make, plain, provided
+from .install import Developer, Given, deliver, enough_space, forget, keep_icon, make, plain, provided
 from .registry import Installed
 
 if TYPE_CHECKING:
@@ -34,13 +35,13 @@ class Summary:
     forgotten: list[str] = field(default_factory=list)
     next_expiry: float = 0
 
-    def line(self, now: float) -> str:
+    def line(self, now: float, done: str = "refreshed") -> str:
         """All of it in one line, for the page and for Shortcuts."""
         n = len(self.refreshed)
-        text = "No app was refreshed." if not n else "%s refreshed, valid for %d days." % (
-            "1 app" if n == 1 else "%d apps" % n, max(0, round((self.next_expiry - now) / 86400)))
+        text = "No app was %s." % done if not n else "%s %s, valid for %d days." % (
+            "1 app" if n == 1 else "%d apps" % n, done, max(0, round((self.next_expiry - now) / 86400)))
         if self.skipped:
-            text += " Not refreshed: %s." % "; ".join("%s (%s)" % s for s in self.skipped)
+            text += " Not %s: %s." % (done, "; ".join("%s (%s)" % s for s in self.skipped))
         if self.forgotten:
             text += " Not on this device any more: %s." % ", ".join(self.forgotten)
         return text
@@ -51,6 +52,7 @@ class _Ready:
     """What the device half needs for one app."""
 
     app: Installed
+    old: Installed
     given: Given
     keep: dict | None = None  # the signed file, when a profile is not enough
 
@@ -77,7 +79,9 @@ def _covers(new, old) -> bool:
     return new == old
 
 
-def run(app: "App", task: Task, identifiers: list[str] | None) -> Summary:
+def run(app: "App", task: Task, identifiers: list[str] | None,
+        newer: Callable[[Installed], str] | None = None) -> Summary:
+    """`newer` fetches another version of an app and gives its place on the shelf."""
     wanted = [a for a in app.library.registry.all() if identifiers is None or a.identifier in identifiers]
     result = Summary()
     ready: list[_Ready] = []
@@ -88,22 +92,22 @@ def run(app: "App", task: Task, identifiers: list[str] | None) -> Summary:
     try:
         with Connection(app, task) as connection:
             connection.for_apple()
-            ready = _apple_half(app, task, connection, wanted, result)
+            _apple_half(app, task, connection, wanted, ready, result, newer)
             if ready:
                 _device_half(app, task, connection, ready, result)
     finally:
         for r in ready:
             forget(app, r.keep or {})
+        app.library.let_go([r.app.icon for r in ready])
     result.next_expiry = min((a.expires for a in result.refreshed), default=0)
-    app.library.tidy()
     log.line("refresh: %s" % result.line(time.time()))
     return result
 
 
-def _apple_half(app: "App", task: Task, connection: Connection, wanted: list[Installed], result: Summary) -> list[_Ready]:
+def _apple_half(app: "App", task: Task, connection: Connection, wanted: list[Installed], ready: list[_Ready],
+                result: Summary, newer: Callable[[Installed], str] | None) -> None:
     developers: dict[str, Developer] = {}
     stopped: dict[str, str] = {}  # Apple IDs that Apple does not want to hear from now
-    ready = []
     for i, a in enumerate(wanted):
         task.step("apple", "Renewing %s" % a.name)
         task.progress(i, len(wanted))
@@ -113,7 +117,7 @@ def _apple_half(app: "App", task: Task, connection: Connection, wanted: list[Ins
         try:
             if a.account_id not in developers:
                 developers[a.account_id] = Developer(app, task, connection, a.account_id)
-            ready.append(_renew(app, task, developers[a.account_id], a))
+            ready.append(_renew(app, task, developers[a.account_id], a, newer))
         except Cancelled:
             raise
         except (UserError, NetError, DeviceError, ValueError) as e:
@@ -122,17 +126,24 @@ def _apple_half(app: "App", task: Task, connection: Connection, wanted: list[Ins
             if isinstance(e, Throttled):
                 stopped[a.account_id] = why
             result.skipped.append((a.name, why))
-    return ready
 
 
-def _renew(app: "App", task: Task, developer: Developer, old: Installed) -> _Ready:
+def _renew(app: "App", task: Task, developer: Developer, old: Installed,
+           newer: Callable[[Installed], str] | None) -> _Ready:
     a, shelf = copy.deepcopy(old), app.library.shelf
+    if newer:
+        a.ipa = newer(a)
+        path, options = shelf.path(a.ipa), choices.build(a.options, shelf)
+        with Ipa(path) as ipa:
+            a.needs, a.original = [asdict(n) for n in signer.needs(ipa, options)], ipa.main.identifier
+        if not a.options.get("icon"):
+            a.icon = app.library.hold(keep_icon(app, peek(path).icon))
     given = developer.get([BundleNeed(**n) for n in a.needs], a.options.get("single_app_id") is not False, a.identifier,
                           a.team_id)
-    why = reason_to_sign(a, given, time.time())
+    why = "a newer version" if newer else reason_to_sign(a, given, time.time())
     if not why:
         provided(a, given)
-        return _Ready(a, given)
+        return _Ready(a, old, given)
     log.line("refresh: %s is signed again: %s" % (a.identifier, why))
     path = shelf.path(a.ipa)
     if not path:
@@ -142,7 +153,7 @@ def _renew(app: "App", task: Task, developer: Developer, old: Installed) -> _Rea
     keep: dict = {}
     with Ipa(path) as ipa:
         make(app, task, ipa, choices.build(a.options, shelf), given, a, keep)
-    return _Ready(a, given, keep)
+    return _Ready(a, old, given, keep)
 
 
 def _device_half(app: "App", task: Task, connection: Connection, ready: list[_Ready], result: Summary) -> None:
@@ -155,7 +166,7 @@ def _device_half(app: "App", task: Task, connection: Connection, ready: list[_Re
         if not there:
             continue
         try:
-            if why := _changed(a, there):
+            if why := _changed(r.old, there):
                 raise UserError(why)
             if r.keep:
                 deliver(app, task, connection, a, r.keep)

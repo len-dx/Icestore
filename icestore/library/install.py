@@ -146,11 +146,12 @@ def _sign(app: "App", task: Task, connection: Connection) -> None:
         record = Installed(
             "", ipa.main.identifier, "", "", "", developer.account_id, given.team.id, given.identity.serial, 0,
             [asdict(n) for n in needs], options=args["options"], ipa=args["ipa"], source=args.get("source") or "",
-            icon=icon.get("120") or _keep_icon(app, about.icon))
+            released=(args.get("promised") or {}).get("date") or 0,
+            icon=icon.get("120") or keep_icon(app, about.icon))
         make(app, task, ipa, options, given, record, task.keep)
 
 
-def _keep_icon(app: "App", icon: bytes | None) -> str:
+def keep_icon(app: "App", icon: bytes | None) -> str:
     if not icon:
         return ""
     app.store.write("icon.part", icon)

@@ -5,12 +5,16 @@ import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from .core import log
-from .core.tasks import Button, Question, Task, UserError
+from .core.net import NetError
+from .core.tasks import Button, Cancelled, Question, Task, UserError
 from .library import install, options, refresh
+from .library.catalog import links
 from .library.registry import Installed, Registry
 from .library.shelf import Shelf
+from .library.updates import verify
 from .sign.ipa import ENCRYPTED, peek
 from .web.api import File, Missing, Request
 
@@ -19,7 +23,7 @@ if TYPE_CHECKING:
 
 DOWNLOADS = "downloads"
 MAX_PART = 200 << 20  # an added library or an icon
-RESUMED = ("install", "refresh")
+RESUMED = ("install", "refresh", "update")
 
 
 class LibraryPart:
@@ -33,6 +37,7 @@ class LibraryPart:
         api("POST", "ipas", upload=True)(lambda r: self.install(self._keep(r)).public())
         api("POST", "ipas/link")(lambda r: self.install_link(_text(r, "url")).public())
         api("POST", "files", upload=True)(self._file)
+        api("POST", "open")(lambda r: self.open(_text(r, "url")).public())
         api("POST", "refresh")(lambda r: self.refresh(r.json.get("ids")).public())
         api("POST", "apps/{id}/change")(self._change)
         api("POST", "apps/{id}/remove")(lambda r: app.tasks.start(
@@ -56,8 +61,11 @@ class LibraryPart:
             return
         with self._lock:
             used = set(self._loose)
-        for args in [t.args for t in self.app.tasks.active()] + [t["args"] for t in self.app.tasks.interrupted()]:
+        for args, keep in [(t.args, t.keep) for t in self.app.tasks.active()] + \
+                [(t["args"], t["keep"]) for t in self.app.tasks.interrupted()]:
             used |= _files(args)
+            if isinstance(keep.get("app"), dict):
+                used.add(str(keep["app"].get("icon") or ""))
         self.registry.tidy(self.shelf, used)
 
     def _sweep(self) -> None:
@@ -78,9 +86,14 @@ class LibraryPart:
     # files
 
     def _keep(self, r: Request) -> str:
-        return self._hold(self.shelf.add(r.body_file, r.query.get("name") or "app.ipa"))
+        return self.hold(self.shelf.add(r.body_file, r.query.get("name") or "app.ipa"))
 
-    def _hold(self, ident: str) -> str:
+    def let_go(self, idents: list[str]) -> None:
+        with self._lock:
+            self._loose.difference_update(idents)
+        self.tidy()
+
+    def hold(self, ident: str) -> str:
         with self._lock:
             self._loose.add(ident)
         return ident
@@ -119,12 +132,25 @@ class LibraryPart:
     def install(self, ipa: str, source: str = "") -> Task:
         return self.app.tasks.start("install", {"ipa": ipa, "source": source}, self.install_work)
 
-    def install_link(self, url: str) -> Task:
-        return self.app.tasks.start("install", {"url": url.strip(), "source": ""}, self.install_work)
+    def install_link(self, url: str, source: str = "", promised: dict | None = None, ask: bool = False) -> Task:
+        """`promised`: what the source says about the file. `ask`: before anything is fetched."""
+        return self.app.tasks.start("install", {"url": url.strip(), "source": source, "promised": promised, "ask": ask},
+                                    self.install_work)
+
+    def open(self, link: str) -> Task:
+        """A link another app or web page gave: a source, or an app. Nothing happens before the user agrees."""
+        kind = link.partition("://")[2].partition("?")[0].strip("/").lower() if not link.startswith("https:") else ""
+        found = links(link)
+        if len(found) != 1:
+            raise UserError("Icestore cannot open this link.")
+        path = urlsplit(found[0]).path.lower()
+        if kind == "install" or kind != "source" and path.endswith((".ipa", ".tipa")):
+            return self.install_link(found[0], ask=True)
+        return self.app.shop.add(found[0])
 
     def install_file(self, path: Path) -> Task:
         """For the command: the file stays where it is."""
-        return self.install(self._hold(self.shelf.add(path, path.name, move=False)))
+        return self.install(self.hold(self.shelf.add(path, path.name, move=False)))
 
     def refresh(self, identifiers) -> Task:
         ids = [i for i in identifiers if isinstance(i, str)] if isinstance(identifiers, list) else None
@@ -138,7 +164,9 @@ class LibraryPart:
         args = task.args
         try:
             if not args.get("ipa"):
-                args["ipa"] = self.download(task, args["url"])
+                if args.get("ask"):
+                    _agree(task, args["url"])
+                args["ipa"] = self.download(task, args["url"], args.get("promised"))
             if "options" not in args:
                 self._choose(task)
             return install.run(self.app, task)
@@ -173,13 +201,25 @@ class LibraryPart:
         chosen, account = options.ask(task, about, defaults, self.shelf, accounts, account, self.app.ios, note)
         args.update(options=chosen, account=account)
 
-    def download(self, task: Task, url: str) -> str:
-        """A download that was cut off goes on where it stopped."""
+    def download(self, task: Task, url: str, promised: dict | None = None) -> str:
+        """Puts the file on the shelf. A download that was cut off goes on where it stopped."""
         task.step("download", "Downloading")
         target = self.app.store.path(DOWNLOADS, hashlib.sha256(url.encode()).hexdigest()[:16] + ".ipa")
         target.parent.mkdir(parents=True, exist_ok=True)
-        self.app.client.download(url, target, task.progress, lambda: False)
-        return self._hold(self.shelf.add(target, url.partition("?")[0].rpartition("/")[2] or "app.ipa"))
+        try:
+            self.app.client.download(url, target, task.progress, lambda: False, (promised or {}).get("sha256") or None)
+        except NetError as e:
+            if e.kind != "mismatch":
+                raise
+            raise UserError("The downloaded file is not the one the source describes: its checksum is another one. "
+                            "It was not installed.") from e
+        if promised:
+            try:
+                verify(task, peek(target), target.stat().st_size, promised)
+            except BaseException:
+                target.unlink(missing_ok=True)
+                raise
+        return self.hold(self.shelf.add(target, url.partition("?")[0].rpartition("/")[2] or "app.ipa"))
 
     def _change(self, r: Request) -> dict:
         """The same app again, with other options."""
@@ -193,11 +233,19 @@ class LibraryPart:
         saved = next((t for t in self.app.tasks.interrupted() if t["id"] == r.params["id"]), None)
         if not saved or saved["kind"] not in RESUMED:
             raise Missing
-        work = {"install": self.install_work, "refresh": self.refresh_work}[saved["kind"]]
+        work = {"install": self.install_work, "refresh": self.refresh_work, "update": self.app.shop.update_work}[saved["kind"]]
         task = self.app.tasks.start(saved["kind"], saved["args"], work, saved["keep"])
         self.app.tasks.forget(saved["id"])
         log.line("%s: goes on after %s" % (saved["kind"], saved["stage"]))
         return task.public()
+
+
+def _agree(task: Task, url: str) -> None:
+    """Another app or web page opened this link."""
+    answer = task.ask(Question("Download an app?", "A link asks Icestore to install an app from\n%s" % url,
+                               buttons=[Button("ok", "Download"), Button("no", "Cancel", "plain")]))
+    if answer["button"] != "ok":
+        raise Cancelled
 
 
 def _files(args: dict) -> set[str]:

@@ -16,6 +16,7 @@ from . import __version__, update
 from .app import App
 from .core import log
 from .core.store import StorageFull, Store
+from .core.tasks import UserError
 from .host import detect
 from .library.registry import Registry
 from .web.server import Server
@@ -25,6 +26,7 @@ icestore refresh        refreshes all apps and says in one line how it went
 icestore refresh --if-under DAYS
                         only those that expire in less than DAYS days
 icestore install FILE   installs an app
+icestore open LINK      opens a link to a source or an app
 icestore status         says whether it is running
 icestore stop           ends it
 icestore log            shows the log"""
@@ -81,6 +83,8 @@ def main(argv: list[str]) -> int:
         if not Path(argv[1]).is_file():
             print("There is no file %s." % argv[1])
             return 1
+    elif command == "open" and len(argv) == 2:
+        pass
     elif command not in ("", "status", "stop", "log") or len(argv) > 1:
         print(USAGE)
         return 2
@@ -107,11 +111,16 @@ def main(argv: list[str]) -> int:
             return refresh(host, store, running if version else None, days)
         elif command == "install":
             return install(host, store, running if version else None, Path(argv[1]))
+        elif command == "open" and version:
+            if not running.ask("POST", "open", {"url": argv[1]}):
+                print("Icestore cannot open this link.")
+                return 1
+            show(host, running.url)
         elif version:
             print("Icestore is already running.")
             show(host, running.url)
         else:
-            serve(host, store, running)
+            serve(host, store, running, argv[1] if command == "open" else "")
     except StorageFull as e:
         print(e)
         return 1
@@ -235,13 +244,18 @@ def show(host, url: str) -> None:
         print("Open this address in a browser:\n" + url)
 
 
-def serve(host, store: Store, before: Running) -> None:
+def serve(host, store: Store, before: Running, link: str = "") -> None:
     log.keep_in(store.path(LOG))
     app = App(host, store)
     server = Server(app.api, store, before.port, before.key)
     url = server.start()
     app.address = server.address
     try:
+        if link:
+            try:
+                app.library.open(link)
+            except UserError as e:
+                print(e)
         store.write_json(RUNNING, {"port": server.port, "key": server.key})
         update.works(store)
         print("Icestore %s is running. Keep this window open; Ctrl-C ends it." % __version__, flush=True)

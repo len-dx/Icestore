@@ -315,7 +315,7 @@ def test_not_an_app(rig, tmp_path):
 def test_link(rig, monkeypatch):
     asked = []
 
-    def download(url, target, progress, cancelled):
+    def download(url, target, progress, cancelled, sha256):
         asked.append(url)
         target.write_bytes(rig.ipa().read_bytes())
     rig.apple.download = download
