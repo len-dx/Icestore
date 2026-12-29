@@ -145,13 +145,16 @@ class DevicePart:
         task.step("pair", "Starting")
         p, host = Pairing(self.app.store, self._network, lambda state: None), self.app.host
         self.pairing = p
+        awake = False
         try:
             p.start()
-            # a-Shell cannot post notifications, but still needs to run behind Settings.
-            host.keep_running(True)
+            # Silent audio starts only if iOS suspends a-Shell (starting it immediately can fight PiP).
             shown = None
             started = time.monotonic()
             while not p.wait(0.2):
+                if p.suspended and not awake:
+                    awake = True
+                    host.keep_running(True)
                 now = p.state, p.code
                 if now != shown:
                     shown = now
@@ -172,7 +175,8 @@ class DevicePart:
         finally:
             p.stop()
             self.pairing = None
-            host.keep_running(False)
+            if awake:
+                host.keep_running(False)
 
     def take(self, record: PairingRecord, about: dict) -> None:
         """From another Icestore on this device."""

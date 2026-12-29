@@ -49,6 +49,7 @@ class Pairing:
         self.reason = ""
         self.record: PairingRecord | None = None
         self.port = 0
+        self.suspended = False
         self._tries = 0
         self._wrong = 0
         self._listener: socket.socket | None = None
@@ -137,6 +138,7 @@ class Pairing:
                 now = self.clock()
                 if now - seen > SUSPENDED:
                     log.line("pairing: iOS stopped Icestore for %d seconds" % (now - seen))
+                    self.suspended = True
                     lost, check = True, now
                 if (lost or now >= check) and self.state in ("announcing", "wrong_code"):
                     check = now + 5

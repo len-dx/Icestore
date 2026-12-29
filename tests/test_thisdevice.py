@@ -92,7 +92,9 @@ def test_pairing_can_be_stopped(app, monkeypatch):
     monkeypatch.setattr(app.host, "notify", lambda *args: False)
     t = start(app, "pair")
     until(lambda: "Pair with Icestore" in t.text)
-    assert app.host.kept and app.state()["device"]["pairing"]["code"] == ""
+    assert not app.host.kept and app.state()["device"]["pairing"]["code"] == ""
+    app.device.pairing.suspended = True
+    until(lambda: app.host.kept)
     t.cancel()
     assert t.wait(10) and t.state == "cancelled" and app.device.pairing is None
     assert not app.host.kept and app.state()["device"]["pairing"] is None

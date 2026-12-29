@@ -6,12 +6,9 @@
 import { state } from "./state.js";
 
 const MODE = "picture-in-picture";
-const canvas = document.createElement("canvas");
-canvas.width = 640;
-canvas.height = 352;
+const canvas = document.getElementById("pipcv");
 const pen = canvas.getContext("2d");
-const video = document.createElement("video");
-video.className = "pip";
+const video = document.getElementById("pipvid");
 video.muted = true;
 video.playsInline = true;
 video.setAttribute("playsinline", "");
@@ -19,7 +16,6 @@ video.setAttribute("webkit-playsinline", "");
 video.setAttribute("autopictureinpicture", "");
 video.setAttribute("aria-hidden", "true");
 video.tabIndex = -1;
-document.body.append(video);
 
 let shown = { state: "announcing", code: "" };
 let pipWanted = false;
