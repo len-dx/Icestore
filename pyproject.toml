@@ -1,6 +1,6 @@
 [project]
 name = "icestore"
-version = "0.1.9"
+version = "0.1.10"
 description = "Sign and install iOS apps on the device itself"
 requires-python = ">=3.13"
 license = "MIT"

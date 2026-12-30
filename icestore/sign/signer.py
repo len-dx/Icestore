@@ -22,6 +22,12 @@ CHUNK = 1 << 20
 APP_GROUPS = "com.apple.security.application-groups"
 KEYCHAIN = "keychain-access-groups"
 MEMORY = "com.apple.developer.kernel.increased-memory-limit"
+EXTENDED_VIRTUAL_ADDRESSING = "com.apple.developer.kernel.extended-virtual-addressing"
+MEMORY_ENTITLEMENTS = (MEMORY, EXTENDED_VIRTUAL_ADDRESSING)
+MEMORY_NAMES = {
+    MEMORY: "Increased Memory Limit",
+    EXTENDED_VIRTUAL_ADDRESSING: "Extended Virtual Addressing",
+}
 RESOURCES = "_CodeSignature/CodeResources"
 # iOS refuses watch apps and app clips signed this way; an app works without them.
 NEVER = ("Watch/", "WatchKit/", "com.apple.WatchPlaceholder/", "AppClips/")
@@ -58,6 +64,7 @@ class Options:
     icon: dict[int, bytes] | None = field(default=None, repr=False)  # PNG files by their width: 120, 152, 167, 180
     libraries: list[Path] = field(default_factory=list)
     increased_memory: bool = False
+    extended_virtual_addressing: bool = False
     file_sharing: bool = False
     lower_min_os: bool = False
 
@@ -75,6 +82,10 @@ class Result:
     expires: float
     profiles: list[str]
     groups: list[str]
+    applied_memory: list[str] = field(default_factory=list)
+    unavailable_memory: list[str] = field(default_factory=list)
+    memory_by_bundle: dict[str, list[str]] = field(default_factory=dict)
+    memory_warnings: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -110,11 +121,15 @@ def needs(ipa: Ipa, options: Options) -> list[BundleNeed]:
         signature = ipa.signature(b)
         own = signature.entitlements if signature else {}
         groups = own.get(APP_GROUPS)
+        original_memory = own.get(MEMORY) is True
+        original_addressing = own.get(EXTENDED_VIRTUAL_ADDRESSING) is True
         result.append(BundleNeed(
             b.identifier, b.name,
             [g for g in groups if isinstance(g, str) and re.fullmatch(r"group\.[\w.-]+", g, re.ASCII)]
             if isinstance(groups, list) else [],
-            b is ipa.main and (options.increased_memory or own.get(MEMORY) is True)))
+            options.increased_memory or original_memory,
+            options.extended_virtual_addressing or original_addressing,
+            original_memory, original_addressing))
     result.sort(key=lambda n: n.original != ipa.main.identifier)
     return result
 
@@ -138,6 +153,7 @@ def sign(ipa: Ipa, options: Options, identity: SigningIdentity, provisions: dict
 class _Signing:
     def __init__(self, ipa, options, identity, provisions, extra_info, out, progress, additions):
         self.ipa, self.options, self.identity = ipa, options, identity
+        self.out = out
         self.extra_info, self.progress, self.additions = extra_info, progress, additions
         self.at = ""  # the file being worked on, for messages
         self.bundles = kept(ipa, options)
@@ -149,6 +165,8 @@ class _Signing:
         self.files: dict[str, _File] = {}
         self.done, self.total = 0, 1
         self.libraries: tuple[str, ...] = ()
+        self.expected_entitlements: dict[str, dict | None] = {}
+        self.memory_failures: dict[str, list[str]] = {}
         self.source = open(ipa.path, "rb")
         try:
             self.zip = ZipOut(out)
@@ -189,17 +207,51 @@ class _Signing:
             self._put(here + RESOURCES, seal)
             if not self.files[b.program].code:
                 raise UserError("%s has no code for today's iPhones." % b.name)
-            self._sign(b.program, codesign.Target(infos[b.folder]["CFBundleIdentifier"], self._entitlements(b),
+            entitlements = self._entitlements(b)
+            self.expected_entitlements[b.folder] = entitlements
+            self._sign(b.program, codesign.Target(infos[b.folder]["CFBundleIdentifier"], entitlements,
                                                   self.files[here + "Info.plist"].data, seal),
                        self.libraries if b is main else ())
         self._write_rest()
         self.zip.finish()
         self.finished = True
+        memory_by_bundle, memory_warnings = self._verify_signed()
         info, used = infos[main.folder], [p for _, _, p in self.profiles.values()]
         groups = self.profiles[main.folder][2].entitlements.get(APP_GROUPS)
+        applied = memory_by_bundle.get(info["CFBundleIdentifier"], [])
+        unavailable = self.memory_failures.get(main.folder, [])
         return Result(info["CFBundleIdentifier"], self.options.name or main.name, main.version, main.build,
                       min(p.expires for p in used), sorted({p.uuid for p in used}),
-                      groups if isinstance(groups, list) else [])
+                      groups if isinstance(groups, list) else [], applied, unavailable,
+                      memory_by_bundle, memory_warnings)
+
+    def _verify_signed(self) -> tuple[dict[str, list[str]], list[str]]:
+        """Read each final Mach-O signature back from the completed IPA."""
+        memory_by_bundle, warnings = {}, []
+        try:
+            with Ipa(self.out) as signed:
+                bundles = {b.folder: b for b in signed.bundles()}
+                for source in self.bundles:
+                    bundle = bundles.get(source.folder)
+                    if bundle is None:
+                        raise UserError("%s is missing from the completed signed IPA." % source.identifier)
+                    signature = signed.signature(bundle)
+                    expected = self.expected_entitlements[source.folder] or {}
+                    if signature is None or signature.identifier != bundle.identifier or \
+                            signature.entitlements != expected:
+                        raise UserError("%s did not retain its prepared entitlements in the final code signature."
+                                        % bundle.identifier)
+                    actual = [key for key in MEMORY_ENTITLEMENTS if signature.entitlements.get(key) is True]
+                    if actual:
+                        memory_by_bundle[bundle.identifier] = actual
+                    for key in self.memory_failures.get(source.folder, []):
+                        warnings.append(
+                            "%s: %s was not applied because its provisioning profile does not authorize it."
+                            % (bundle.identifier, MEMORY_NAMES[key]))
+        except BaseException:
+            self.out.unlink(missing_ok=True)
+            raise
+        return memory_by_bundle, warnings
 
     # what is there
 
@@ -340,14 +392,27 @@ class _Signing:
     # signing
 
     def _entitlements(self, b: Bundle) -> dict | None:
-        """Everything the profile allows, with the app's own keychain groups under the new team."""
+        """Start with the profile and retain only selected or originally requested authorized memory keys."""
         if b.folder not in self.profiles:
             return None
         profile, new = self.profiles[b.folder][2], self.profiles[b.folder][0]
         result = dict(profile.entitlements)
+        signature = self.ipa.signature(b)
+        original = signature.entitlements if signature else {}
+        requested = {
+            MEMORY: self.options.increased_memory or original.get(MEMORY) is True,
+            EXTENDED_VIRTUAL_ADDRESSING: self.options.extended_virtual_addressing or
+            original.get(EXTENDED_VIRTUAL_ADDRESSING) is True,
+        }
+        for entitlement, enabled in requested.items():
+            if enabled and profile.entitlements.get(entitlement) is True:
+                result[entitlement] = True
+            else:
+                result.pop(entitlement, None)
+                if enabled:
+                    self.memory_failures.setdefault(b.folder, []).append(entitlement)
         full = profile.app_id if not profile.app_id.endswith("*") else "%s.%s" % (profile.team, new)
         result["application-identifier"] = full
-        signature = self.ipa.signature(b)
         own = signature.entitlements.get(KEYCHAIN) if signature else None
         allowed = [p for p in result.get(KEYCHAIN) or [] if isinstance(p, str)]
         groups = []

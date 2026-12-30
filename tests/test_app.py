@@ -11,7 +11,9 @@ from icestore.app import App
 from icestore.core import log
 from icestore.core.net import NetError
 from icestore.core.store import Store
+from icestore.core.tasks import UserError
 from icestore.host.base import MainThread
+from icestore.web.api import Request
 
 
 class FakeHost:
@@ -120,6 +122,27 @@ def test_anisette_test(app, monkeypatch):
     assert "new one" in run(app, "anisette/test").result["text"]
     app.anisette = Codes(AnisetteError("clock", "The clock is wrong."))
     assert run(app, "anisette/test").error["text"] == "The clock is wrong."
+
+
+def test_memory_settings_default_persist_and_validate(app, host):
+    assert app.state()["memory_enhancements"] == {
+        "increased_memory": False, "extended_virtual_addressing": False}
+    for name in ("increased_memory", "extended_virtual_addressing"):
+        route, params = app.api.find("POST", "settings/memory/" + name)
+        route.call(Request(params=params, json={"enabled": True}))
+    assert app.state()["memory_enhancements"] == {
+        "increased_memory": True, "extended_virtual_addressing": True}
+    route, params = app.api.find("POST", "settings/memory/increased_memory")
+    route.call(Request(params=params, json={"enabled": False}))
+    saved = App(host, Store(host.data_dir), FakeClient())
+    assert saved.state()["memory_enhancements"] == {
+        "increased_memory": False, "extended_virtual_addressing": True}
+    bad, params = app.api.find("POST", "settings/memory/unknown")
+    with pytest.raises(UserError, match="memory enhancement"):
+        bad.call(Request(params=params, json={"enabled": True}))
+    route, params = app.api.find("POST", "settings/memory/increased_memory")
+    with pytest.raises(UserError, match="memory enhancement"):
+        route.call(Request(params=params, json={"enabled": "true"}))
 
 
 @pytest.fixture

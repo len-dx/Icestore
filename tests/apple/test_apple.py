@@ -24,6 +24,7 @@ from icestore.core.net import NetError, Response
 from icestore.core.store import Store
 from icestore.core.tasks import Cancelled, UserError
 from icestore.core.types import BundleNeed
+from icestore.sign.profile import read as read_profile
 from tests.mock.apple import TEAM, FakeProvider, MockApple
 
 LOST = ("lost",)
@@ -343,6 +344,17 @@ def test_memory_limit_falls_back_to_one_capability(portal, apple):
         portal.add_memory_limit(TEAM, app)
 
 
+@pytest.mark.parametrize(("increased", "extended", "expected"), [
+    (True, False, ["INCREASED_MEMORY_LIMIT"]),
+    (False, True, ["EXTENDED_VIRTUAL_ADDRESSING"]),
+    (True, True, ["INCREASED_MEMORY_LIMIT", "EXTENDED_VIRTUAL_ADDRESSING"]),
+])
+def test_selected_memory_capabilities_are_requested(portal, apple, increased, extended, expected):
+    app = portal.add_app_id(TEAM, "a.b", "x")
+    portal.add_memory_capabilities(TEAM, app, increased=increased, extended=extended)
+    assert [caps for _, _, caps in apple.named("PATCH")] == [expected]
+
+
 def test_name_is_reduced():
     assert clean("Caf\u00e9: the \U0001f600 App!") == "Caf the App" and clean("\u5bc6") == "Icestore App"
 
@@ -422,7 +434,7 @@ def test_csr_is_valid():
 # App IDs
 
 APP = BundleNeed("com.a.app", "App", ["group.com.a"])
-WIDGET = BundleNeed("com.a.app.widget", "Widget", ["group.com.a", "group.b"], True)
+WIDGET = BundleNeed("com.a.app.widget", "Widget", ["group.com.a", "group.b"])
 STRANGE = BundleNeed("org.other.share", "Share")
 
 
@@ -448,7 +460,28 @@ def test_single_mode_uses_one_app_id(portal, apple):
     got = appids.ensure(portal, portal.teams()[0], [APP, WIDGET], True)
     assert len(apple.apps) == 1 and got["com.a.app"].profile == got["com.a.app.widget"].profile
     assert got["com.a.app.widget"].identifier == "com.a.app.%s.widget" % TEAM and len(got["com.a.app"].groups) == 2
-    assert len(apple.named("PATCH")) == 1
+    assert not apple.named("PATCH")
+
+
+def test_memory_requests_use_one_app_id_per_bundle_even_in_single_mode(portal, apple):
+    team = portal.teams()[0]
+    widget = BundleNeed("com.a.app.widget", "Widget", increased_memory=True)
+    got = appids.ensure(portal, team, [APP, widget], True)
+    assert got["com.a.app"].app_id.id != got[widget.original].app_id.id
+    assert len(apple.apps) == 2
+    assert "INCREASED_MEMORY_LIMIT" not in apple.app_capabilities[got["com.a.app"].app_id.id]
+    assert "INCREASED_MEMORY_LIMIT" in apple.app_capabilities[got[widget.original].app_id.id]
+
+
+@pytest.mark.parametrize(("increased", "extended"), [(True, False), (False, True), (True, True)])
+def test_requested_capabilities_are_in_profile(portal, apple, increased, extended):
+    team = portal.teams()[0]
+    need = BundleNeed("com.a.app", "App", increased_memory=increased,
+                      extended_virtual_addressing=extended)
+    got = appids.ensure(portal, team, [need], False)["com.a.app"]
+    entitlements = read_profile(got.profile).entitlements
+    assert ("com.apple.developer.kernel.increased-memory-limit" in entitlements) is increased
+    assert ("com.apple.developer.kernel.extended-virtual-addressing" in entitlements) is extended
 
 
 def test_no_app_ids_left_shows_date(portal, apple):

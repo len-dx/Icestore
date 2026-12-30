@@ -23,3 +23,6 @@ class BundleNeed:
     name: str
     groups: list[str] = field(default_factory=list)
     increased_memory: bool = False
+    extended_virtual_addressing: bool = False
+    original_increased_memory: bool = False
+    original_extended_virtual_addressing: bool = False

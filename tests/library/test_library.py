@@ -19,6 +19,8 @@ from icestore.library import install, refresh
 from icestore.library.connection import Connection
 from icestore.library.registry import Installed, Registry
 from icestore.library.shelf import Shelf
+from icestore.sign import signer
+from icestore.sign.ipa import Ipa
 from icestore.sign.profile import read as read_profile
 from icestore.web.api import Request
 from tests.mock.apple import TEAM, FakeProvider, MockApple
@@ -167,6 +169,55 @@ def test_install_end_to_end(rig, tmp_path):
     assert shown[0]["id"] == NEW and shown[0]["file"]
     assert "Trust" in rig.install().done()  # the only app of this developer
     assert len(rig.app.library.registry.all()) == 1 and len(rig.apple.named("submitDevelopmentCSR")) == 1
+
+
+def test_memory_preferences_apply_to_install_and_refresh_for_each_bundle(rig, tmp_path):
+    rig.app.set("increased_memory", True)
+    rig.app.set("extended_virtual_addressing", True)
+    packages = []
+
+    def capture(path):
+        packages.append(rig.device.files[path])
+        return rig.device.accept(path)
+
+    rig.device.on_install = capture
+    rig.install().done()
+    installed = rig.app.library.registry.get(NEW)
+    assert len(installed.profiles) == 2
+    assert len(rig.apple.app_capabilities) == 2
+    assert all({"INCREASED_MEMORY_LIMIT", "EXTENDED_VIRTUAL_ADDRESSING"} <= capabilities
+               for capabilities in rig.apple.app_capabilities.values())
+
+    def signed_memory(data, name):
+        path = tmp_path / name
+        path.write_bytes(data)
+        with Ipa(path) as ipa:
+            return {b.identifier: ipa.signature(b).entitlements for b in ipa.bundles()
+                    if b.identifier in (NEW, NEW + ".widget")}
+
+    on = signed_memory(packages[-1], "memory-on.ipa")
+    assert set(on) == {NEW, NEW + ".widget"}
+    assert all(entitlements.get(signer.MEMORY) is True and
+               entitlements.get(signer.EXTENDED_VIRTUAL_ADDRESSING) is True for entitlements in on.values())
+
+    rig.app.set("increased_memory", False)
+    rig.app.set("extended_virtual_addressing", False)
+    assert rig.start("refresh").done().startswith("1 app refreshed")
+    off = signed_memory(packages[-1], "memory-off.ipa")
+    assert set(off) == {NEW, NEW + ".widget"}
+    assert all(not any(entitlements.get(key) is True for key in signer.MEMORY_ENTITLEMENTS)
+               for entitlements in off.values())
+
+
+def test_unsupported_extension_memory_warns_and_still_installs(rig):
+    rig.app.set("increased_memory", True)
+    rig.app.set("extended_virtual_addressing", True)
+    rig.apple.patch_status = [200, 403, 403]
+    text = rig.install().done()
+    assert "Test App is installed" in text
+    assert NEW + ".widget" in text
+    assert "Increased Memory Limit" in text and "Extended Virtual Addressing" in text
+    assert "Normal signing and installation completed" in text
 
 
 def test_options_are_used_and_remembered(rig, tmp_path):

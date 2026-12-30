@@ -5,7 +5,7 @@ import { api, state } from "./state.js";
 import { deviceRows } from "./setup.js";
 import { openStore, storeRoot, updateStore } from "./store.js";
 import { showLog, startTask } from "./tasks.js";
-import { button, el, fileButton, icon, row, size } from "./ui.js";
+import { button, el, fileButton, icon, notice, row, size } from "./ui.js";
 
 const TABS = { store: "Store", apps: "My Apps", settings: "Settings" };
 const views = {};
@@ -59,6 +59,26 @@ const accountRow = (a) => row(a.shown, a.current ? "New apps are signed with thi
   }, "plain"),
   button("Sign out", () => startTask(`accounts/${a.id}/remove`), "plain"));
 
+function memoryToggle(now, name, label, description) {
+  const input = el("input", {
+    type: "checkbox", role: "switch", checked: now.memory_enhancements?.[name] === true, "aria-label": label,
+    async change(event) {
+      const toggle = event.currentTarget;
+      toggle.disabled = true;
+      try {
+        await api("POST", `settings/memory/${name}`, { enabled: toggle.checked });
+        await state.refresh();
+      } catch (e) {
+        toggle.checked = !toggle.checked;
+        notice(e.message);
+      } finally {
+        toggle.disabled = false;
+      }
+    },
+  });
+  return row(label, description, input);
+}
+
 registerView("settings", (now) => [
   el("h2", {}, "Apple ID"),
   el("ul", { class: "rows" }, now.accounts.map(accountRow),
@@ -71,6 +91,13 @@ registerView("settings", (now) => [
   deviceRows(now),
   now.native && el("p", { class: "soft" },
     "iOS decides when background refresh runs. It needs Wi-Fi and the loopback VPN. Check My Apps before expiry."),
+  el("h2", {}, "Memory Enhancements"),
+  el("ul", { class: "rows" },
+    memoryToggle(now, "increased_memory", "Increased Memory Limit", "Allow supported apps to use more RAM."),
+    memoryToggle(now, "extended_virtual_addressing", "Extended Virtual Addressing",
+      "Allow apps to access a larger virtual memory address space.")),
+  el("p", { class: "soft" },
+    "These settings automatically apply to newly signed and installed IPAs. Previously installed apps must be re-signed and reinstalled or refreshed for changes to take effect."),
   el("h2", {}, "Anisette"),
   el("p", { class: "soft" }, "Apple wants proof that a sign-in comes from a real machine."),
   el("ul", { class: "rows" },

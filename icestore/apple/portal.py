@@ -25,7 +25,9 @@ WAITS = (1, 3)
 REUSE = 30
 EXPIRED = 1100
 APP_GROUPS = "APG3427HIY"
-MEMORY = ("INCREASED_MEMORY_LIMIT", "EXTENDED_VIRTUAL_ADDRESSING")
+INCREASED_MEMORY_LIMIT = "INCREASED_MEMORY_LIMIT"
+EXTENDED_VIRTUAL_ADDRESSING = "EXTENDED_VIRTUAL_ADDRESSING"
+MEMORY = (INCREASED_MEMORY_LIMIT, EXTENDED_VIRTUAL_ADDRESSING)
 
 
 @dataclass
@@ -139,13 +141,22 @@ class Portal:
         return data
 
     def add_memory_limit(self, team: str, app: AppId) -> None:
-        """Both capabilities in one request: naming only one can switch the other off. Free teams get
-        only the first."""
-        for names in (MEMORY, MEMORY[:1]):
+        self.add_memory_capabilities(team, app, increased=True, extended=True)
+
+    def add_memory_capabilities(self, team: str, app: AppId, *, increased: bool, extended: bool) -> None:
+        """Requests only selected Apple capabilities; free teams may allow increased memory alone."""
+        requested = tuple(name for name, enabled in (
+            (INCREASED_MEMORY_LIMIT, increased), (EXTENDED_VIRTUAL_ADDRESSING, extended)) if enabled)
+        if not requested:
+            return
+        attempts = [requested]
+        if requested == MEMORY:
+            attempts.append((INCREASED_MEMORY_LIMIT,))
+        for names in attempts:
             status = self._patch_capabilities(team, app, names)
             if 200 <= status < 300:
                 return
-            log.line("portal: memory limit %d: HTTP %d" % (len(names), status))
+            log.line("portal: memory capabilities %s: HTTP %d" % (", ".join(names), status))
         raise PortalError(status, "Apple refused the higher memory limit for this app (HTTP %d)." % status)
 
     def _patch_capabilities(self, team: str, app: AppId, names: tuple[str, ...]) -> int:

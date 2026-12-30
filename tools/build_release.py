@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from icestore import __version__  # noqa: E402
-from icestore.core import crypto  # noqa: E402
 
 KINDS = {".py", ".cer", ".html", ".css", ".js", ".svg", ".yaml"}
 WASM = "icestore-adi.wasm"
@@ -50,6 +49,8 @@ def build(out: Path) -> Path:
 
 
 def sign(archive: Path, seed: bytes) -> None:
+    from icestore.core import crypto
+
     data = archive.read_bytes()
     manifest = json.dumps({"version": __version__, "min_ios": MIN_IOS, "files": {
         archive.name: {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}}}, indent=1).encode()

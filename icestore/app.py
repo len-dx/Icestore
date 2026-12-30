@@ -18,12 +18,12 @@ from .core.net import Client
 from .core.store import Store
 from .core.tasks import Button, Cancelled, Field, Question, Task, Tasks, UserError
 from .host import Host
-from .library import install
+from .library import install, options as choices
 from .library.jit import JitPart
 from .library.transfer import TransferPart
 from .shop import StorePart
 from .thisdevice import DevicePart
-from .web.api import Api
+from .web.api import Api, Request
 
 IDENTITY = "anisette.json"
 REMOTE_IDENTITY = "anisette-remote.json"
@@ -64,6 +64,7 @@ class App:
         self.address = ""  # where the page's server is, once it runs
         saved = store.read_json(SETTINGS, {})
         self.settings: dict = saved if isinstance(saved, dict) else {}
+        self._settings_lock = threading.RLock()
         self.anisette = self._make_provider()
         self.provider = CurrentProvider(self)
         # Kept here because the page asks several times a second.
@@ -77,6 +78,7 @@ class App:
         self.api.route("POST", "anisette/test")(lambda r: self.tasks.start("anisette", {}, self._test).public())
         self.api.route("POST", "anisette/source")(
             lambda r: self.tasks.start("anisette-source", {}, self._choose_source).public())
+        self.api.route("POST", "settings/memory/{name}")(self._memory_setting)
         self.api.route("POST", "log/copy")(lambda r: {"copied": host.copy("\n".join(log.tail()))})
         self.api.route("POST", "stop")(lambda r: self.stopping.set())
         self.account = AccountPart(self)
@@ -95,11 +97,20 @@ class App:
         return {"version": __version__, "native": bool(self.host.own_identifier),
                 "setup": self.setup_state(), "accounts": self.account.state(),
                 "device": self.device.state(), "apps": self.library.state(), "store": self.shop.state(),
-                "jit": self.jit.state(), "anisette": {"registered": self._registered, "server": self._server}}
+                "jit": self.jit.state(), "anisette": {"registered": self._registered, "server": self._server},
+                "memory_enhancements": choices.memory_preferences(self.settings)}
+
+    def _memory_setting(self, request: Request) -> dict:
+        name, enabled = request.params["name"], request.json.get("enabled")
+        if name not in choices.MEMORY_OPTIONS or type(enabled) is not bool:
+            raise UserError("Choose a memory enhancement and set it to on or off.")
+        self.set(name, enabled)
+        return {"memory_enhancements": choices.memory_preferences(self.settings)}
 
     def set(self, name: str, value) -> None:
-        self.settings = {**self.settings, name: value}
-        self.store.write_json(SETTINGS, self.settings)
+        with self._settings_lock:
+            self.settings = {**self.settings, name: value}
+            self.store.write_json(SETTINGS, self.settings)
 
     @property
     def _server(self) -> str:

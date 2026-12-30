@@ -11,16 +11,24 @@ from .shelf import ID, Shelf
 
 IDENTIFIER = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 TEXTS = ("name", "identifier")
-CHECKS = ("increased_memory", "file_sharing", "lower_min_os")
+CHECKS = ("file_sharing", "lower_min_os")
+MEMORY_OPTIONS = ("increased_memory", "extended_virtual_addressing")
 
 
-def build(d: dict, shelf: Shelf) -> Options:
+def memory_preferences(settings: dict) -> dict[str, bool]:
+    return {key: settings.get(key) is True for key in MEMORY_OPTIONS}
+
+
+def build(d: dict, shelf: Shelf, memory: dict | None = None) -> Options:
     """A file that is missing is left out."""
     icon = {int(width): path.read_bytes() for width, ident in (d.get("icon") or {}).items()
             if (path := shelf.path(ident))}
+    selected = memory or {}
     return Options(
         extensions="drop" if d.get("extensions") == "drop" else "keep", single_app_id=d.get("single_app_id") is not False,
         icon=icon or None, libraries=[p for i in d.get("libraries") or [] if (p := shelf.path(i))],
+        increased_memory=selected.get("increased_memory") is True,
+        extended_virtual_addressing=selected.get("extended_virtual_addressing") is True,
         **{k: d.get(k) or None for k in TEXTS}, **{k: bool(d.get(k)) for k in CHECKS})
 
 
@@ -70,7 +78,6 @@ def _fields(app: Summary, d: dict, shelf: Shelf, accounts: list[tuple[str, str]]
         Field("icon", "Icon", "icon", json.dumps(d["icon"]) if d.get("icon") else "", more=True),
         Field("libraries", "Added libraries (.dylib)", "files", ",".join(i for i, _ in libraries), libraries,
               more=True),
-        Field("increased_memory", "Ask Apple for a higher memory limit", "check", _bit(d.get("increased_memory")), more=True),
         Field("file_sharing", "Show the app's documents in Files", "check", _bit(d.get("file_sharing")), more=True),
         Field("lower_min_os", "Install although it wants a newer iOS", "check",
               _bit(d.get("lower_min_os", too_new)), more=True)]

@@ -35,8 +35,6 @@ SPACE = 2.5            # the signed file, its copy on the device, and the instal
 CONFIRM_FOR = 90
 TRUST = ("If iOS says that the developer is not trusted: Settings, General, VPN & Device Management, your Apple ID, "
          "Trust. That needs the internet once.")
-
-
 @dataclass
 class Given:
     """What Apple gave for one app."""
@@ -102,6 +100,8 @@ def run(app: "App", task: Task) -> dict:
         finally:  # only iOS stopping Icestore leaves it for the next run
             forget(app, task.keep)
     text = "%s is installed and works until %s." % (done.name, day(done.expires))
+    if warning := done.more.get("memory_warning"):
+        text += "\n%s Normal signing and installation completed." % warning
     if not any(a.team_id == done.team_id and a.identifier != done.identifier for a in app.library.registry.all()):
         text += "\n" + TRUST
     return {"text": text, "installed": done.identifier}
@@ -122,6 +122,12 @@ def _without_extensions(task: Task, e: InstallFailed) -> bool:
 
 
 def _once(app: "App", task: Task, connection: Connection) -> Installed:
+    preferences = choices.memory_preferences(app.settings)
+    saved = task.keep.get("app")
+    saved_options = saved.get("options") if isinstance(saved, dict) else None
+    if not isinstance(saved_options, dict) or any(saved_options.get(name) is not enabled
+                                                 for name, enabled in preferences.items()):
+        forget(app, task.keep)
     if not signed_file(app, task.keep):
         forget(app, task.keep)
         _sign(app, task, connection)
@@ -138,7 +144,8 @@ def _sign(app: "App", task: Task, connection: Connection) -> None:
     if about.encrypted:
         raise UserError(ENCRYPTED)
     enough_space(app, path)
-    options = choices.build(args["options"], shelf)
+    memory = choices.memory_preferences(app.settings)
+    options = choices.build(args["options"], shelf, memory)
     with Ipa(path) as ipa:
         needs, partner = partners.needs(ipa, options), partners.find(ipa)
         if partner and partner.signs and partners.SHARE not in args["options"] and app.page:
@@ -150,7 +157,8 @@ def _sign(app: "App", task: Task, connection: Connection) -> None:
         icon = args["options"].get("icon") or {}
         record = Installed(
             "", ipa.main.identifier, "", "", "", developer.account_id, given.team.id, given.identity.serial, 0,
-            [asdict(n) for n in needs], options=args["options"], ipa=args["ipa"], source=args.get("source") or "",
+            [asdict(n) for n in needs], options={**args["options"], **memory}, ipa=args["ipa"],
+            source=args.get("source") or "",
             released=(args.get("promised") or {}).get("date") or 0,
             icon=icon.get("120") or keep_icon(app, about.icon), kind=partner.kind if partner else "")
         make(app, task, ipa, options, given, record, task.keep)
@@ -163,7 +171,8 @@ def keep_icon(app: "App", icon: bytes | None) -> str:
     return app.library.shelf.add(app.store.path("icon.part"), "icon.png")
 
 
-def make(app: "App", task: Task, ipa: Ipa, options: signer.Options, given: Given, record: Installed, keep: dict) -> None:
+def make(app: "App", task: Task, ipa: Ipa, options: signer.Options, given: Given, record: Installed,
+         keep: dict) -> signer.Result:
     """Signs, and notes in `keep` what is to be sent."""
     task.step("sign", "Signing %s" % (options.name or ipa.main.name))
     out = app.store.path(SIGNED, "%s-%d.ipa" % (task.id, time.monotonic_ns()))
@@ -172,12 +181,19 @@ def make(app: "App", task: Task, ipa: Ipa, options: signer.Options, given: Given
     done = signer.sign(ipa, options, given.identity, {k: (p.identifier, p.profile) for k, p in given.provisions.items()},
                        {"ALTAppGroups": groups} if groups else {}, out, task.progress,
                        partners.additions(partners.find(ipa), record.options, given.identity, app.device.udid))
+    record.more["memory_applied"] = done.applied_memory
+    record.more["memory_applied_by_bundle"] = done.memory_by_bundle
+    if done.memory_warnings:
+        record.more["memory_warning"] = "Memory enhancements not applied: " + "; ".join(done.memory_warnings)
+    else:
+        record.more.pop("memory_warning", None)
     record.identifier, record.name, record.version, record.build = done.identifier, done.name, done.version, done.build
     provided(record, given)
     with open(out, "rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
     keep.update(app=asdict(record), file=out.name, sha256=digest)
     task.step("signed", "%s is signed" % record.name)
+    return done
 
 
 def provided(record: Installed, given: Given) -> None:

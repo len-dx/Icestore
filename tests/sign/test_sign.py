@@ -241,19 +241,22 @@ def test_cms_verifies_with_openssl(identity, tmp_path):
 
 # whole apps
 
-def provisions(ipa, options=Options(), single=False):
+def provisions(ipa, options=Options(), single=False, profile_entitlements=None):
     result = {}
     for n in signer.needs(ipa, options):
         new = n.original.replace("com.a.app", "com.a.app." + TEAM)
         more = {signer.APP_GROUPS: ["group.com.a." + TEAM]} if n.groups else {}
+        more.update(profile_entitlements or {})
         result[n.original] = new, build.make_profile("com.a.app." + TEAM if single else new, **more)
     return result
 
 
-def sign_app(path, options=Options(), single=False, extra=None, progress=lambda a, b: None):
+def sign_app(path, options=Options(), single=False, extra=None, progress=lambda a, b: None,
+             profile_entitlements=None):
     out = path.with_name("out.ipa")
     with Ipa(path) as ipa:
-        result = signer.sign(ipa, options, build.make_identity(), provisions(ipa, options, single), extra or {}, out, progress)
+        result = signer.sign(ipa, options, build.make_identity(),
+                             provisions(ipa, options, single, profile_entitlements), extra or {}, out, progress)
     return result, build.check_app(out, build.make_identity())
 
 
@@ -261,12 +264,95 @@ def entitlements(files, name):
     return plistlib.loads(build.blobs_of(files[name])[1][5][8:])
 
 
+def bundle_identifier(files, folder):
+    return plistlib.loads(files[folder + "Info.plist"])["CFBundleIdentifier"]
+
+
 def test_needs(path):
     with Ipa(path) as ipa:
-        a, w = signer.needs(ipa, Options(increased_memory=True))
+        a, w = signer.needs(ipa, Options(increased_memory=True, extended_virtual_addressing=True))
         assert (a.original, a.groups, a.increased_memory) == ("com.a.app", ["group.com.a"], True)
-        assert (w.original, w.groups, w.increased_memory) == ("com.a.app.widget", [], False)
+        assert a.extended_virtual_addressing
+        assert (w.original, w.groups, w.increased_memory) == ("com.a.app.widget", [], True)
+        assert w.extended_virtual_addressing
         assert len(signer.needs(ipa, Options(extensions="drop"))) == 1
+
+
+@pytest.mark.parametrize(("increased", "extended"), [(True, False), (False, True), (True, True), (False, False)])
+def test_memory_entitlements_follow_selected_preferences(path, increased, extended):
+    options = Options(increased_memory=increased, extended_virtual_addressing=extended)
+    available = {signer.MEMORY: True, signer.EXTENDED_VIRTUAL_ADDRESSING: True,
+                 "unrelated-entitlement": "preserved"}
+    original = path.read_bytes()
+    result, files = sign_app(path, options, profile_entitlements=available)
+    assert path.read_bytes() == original
+    app_entitlements = entitlements(files, APP + "Test")
+    widget_entitlements = entitlements(files, WIDGET + "Widget")
+    assert (signer.MEMORY in app_entitlements) is increased
+    assert (signer.EXTENDED_VIRTUAL_ADDRESSING in app_entitlements) is extended
+    assert (signer.MEMORY in widget_entitlements) is increased
+    assert (signer.EXTENDED_VIRTUAL_ADDRESSING in widget_entitlements) is extended
+    assert app_entitlements["unrelated-entitlement"] == "preserved"
+    expected = [
+        key for key, enabled in ((signer.MEMORY, increased),
+                                 (signer.EXTENDED_VIRTUAL_ADDRESSING, extended)) if enabled]
+    assert result.memory_by_bundle.get(bundle_identifier(files, APP), []) == expected
+    assert result.memory_by_bundle.get(bundle_identifier(files, WIDGET), []) == expected
+
+
+def test_recursively_nested_extensions_get_their_own_signed_entitlements(path):
+    files = build.app_files()
+    nested = WIDGET + "PlugIns/Nested.appex/"
+    files[nested + "Info.plist"] = build.info("com.a.app.widget.nested", "Nested")
+    files[nested + "Nested"] = build.macho()
+    source = path.with_name("nested.ipa")
+    build.write_ipa(source, files)
+    options = Options(increased_memory=True, extended_virtual_addressing=True)
+    available = {signer.MEMORY: True, signer.EXTENDED_VIRTUAL_ADDRESSING: True}
+    result, signed_files = sign_app(source, options, profile_entitlements=available)
+    for folder, executable in ((APP, APP + "Test"), (WIDGET, WIDGET + "Widget"),
+                               (nested, nested + "Nested")):
+        ent = entitlements(signed_files, executable)
+        assert ent[signer.MEMORY] is True
+        assert ent[signer.EXTENDED_VIRTUAL_ADDRESSING] is True
+        identifier = bundle_identifier(signed_files, folder)
+        assert set(result.memory_by_bundle[identifier]) == set(signer.MEMORY_ENTITLEMENTS)
+    profiles = [read_profile(signed_files[folder + "embedded.mobileprovision"])
+                for folder in (APP, WIDGET, nested)]
+    assert len({profile.app_id for profile in profiles}) == 3
+    with Ipa(source.with_name("out.ipa")) as signed:
+        framework = next(b for b in signed.bundles() if b.kind == "framework" and b.identifier == "com.a.kit")
+        signature = signed.signature(framework)
+        assert signature is not None
+        assert not any(signature.entitlements.get(key) is True for key in signer.MEMORY_ENTITLEMENTS)
+
+
+def test_original_memory_entitlements_survive_disabled_preferences_when_authorized(path):
+    files = build.app_files()
+    original = {signer.MEMORY: True, signer.EXTENDED_VIRTUAL_ADDRESSING: True,
+                "unrelated-entitlement": "preserved"}
+    files[APP + "Test"] = build.macho(signature=build.signed_with(original))
+    files[WIDGET + "Widget"] = build.macho(signature=build.signed_with(original))
+    source = path.with_name("original-memory.ipa")
+    build.write_ipa(source, files)
+    _, signed_files = sign_app(source, Options(), profile_entitlements=original)
+    for executable in (APP + "Test", WIDGET + "Widget"):
+        ent = entitlements(signed_files, executable)
+        assert ent[signer.MEMORY] is True
+        assert ent[signer.EXTENDED_VIRTUAL_ADDRESSING] is True
+        assert ent["unrelated-entitlement"] == "preserved"
+
+
+def test_unsupported_memory_entitlements_are_not_injected(path):
+    options = Options(increased_memory=True, extended_virtual_addressing=True)
+    result, files = sign_app(path, options, profile_entitlements={"unrelated-entitlement": True})
+    app_entitlements = entitlements(files, APP + "Test")
+    assert signer.MEMORY not in app_entitlements and signer.EXTENDED_VIRTUAL_ADDRESSING not in app_entitlements
+    assert result.applied_memory == []
+    assert result.unavailable_memory == [signer.MEMORY, signer.EXTENDED_VIRTUAL_ADDRESSING]
+    assert app_entitlements["unrelated-entitlement"] is True
+    assert any(bundle_identifier(files, WIDGET) in warning and "Extended Virtual Addressing" in warning
+               for warning in result.memory_warnings)
 
 
 def test_signs_everything(path, identity):

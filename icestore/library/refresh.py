@@ -13,6 +13,7 @@ from icestore.core.tasks import Button, Cancelled, DeviceError, Question, Task, 
 from icestore.core.types import BundleNeed
 from icestore.device import apps
 from icestore.device.apps import DeviceApp
+from icestore.sign import signer
 from icestore.sign.ipa import Ipa, peek
 from icestore.sign.profile import read as read_profile
 
@@ -44,6 +45,10 @@ class Summary:
             text += " Not %s: %s." % (done, "; ".join("%s (%s)" % s for s in self.skipped))
         if self.forgotten:
             text += " Not on this device any more: %s." % ", ".join(self.forgotten)
+        warnings = ["%s: %s" % (a.name, a.more["memory_warning"]) for a in self.refreshed
+                    if isinstance(a.more.get("memory_warning"), str)]
+        if warnings:
+            text += " " + " ".join(warnings) + " Normal refresh continued."
         return text
 
 
@@ -132,17 +137,58 @@ def _apple_half(app: "App", task: Task, connection: Connection, wanted: list[Ins
 def _renew(app: "App", task: Task, developer: Developer, old: Installed,
            newer: Callable[[Installed], str] | None) -> _Ready:
     a, shelf = copy.deepcopy(old), app.library.shelf
+    memory = choices.memory_preferences(app.settings)
+    options = choices.build(a.options, shelf, memory)
     if newer:
         a.ipa = newer(a)
-        path, options = shelf.path(a.ipa), choices.build(a.options, shelf)
+        path = shelf.path(a.ipa)
         with Ipa(path) as ipa:
             a.needs, a.original = [asdict(n) for n in partners.needs(ipa, options)], ipa.main.identifier
             a.kind = p.kind if (p := partners.find(ipa)) else ""
         if not a.options.get("icon"):
             a.icon = app.library.hold(keep_icon(app, peek(path).icon))
+    else:
+        path = shelf.path(a.ipa)
+        if path:
+            with Ipa(path) as ipa:
+                a.needs = [asdict(n) for n in partners.needs(ipa, options)]
+        else:
+            needs = [BundleNeed(**n) for n in a.needs]
+            for need in needs:
+                need.increased_memory = memory["increased_memory"] or need.original_increased_memory
+                need.extended_virtual_addressing = memory["extended_virtual_addressing"] or \
+                    need.original_extended_virtual_addressing
+            a.needs = [asdict(n) for n in needs]
+    a.options = {**a.options, **memory}
     given = developer.get([BundleNeed(**n) for n in a.needs], a.options.get("single_app_id") is not False, a.identifier,
                           a.team_id)
-    why = "a newer version" if newer else reason_to_sign(a, given, time.time())
+    needs = [BundleNeed(**n) for n in a.needs]
+    available_by_bundle = {}
+    for need in needs:
+        profile = read_profile(given.provisions[need.original].profile)
+        available_by_bundle[need.original] = [
+            key for key, requested in (
+                (signer.MEMORY, need.increased_memory),
+                (signer.EXTENDED_VIRTUAL_ADDRESSING, need.extended_virtual_addressing))
+            if requested and profile.entitlements.get(key) is True
+        ]
+    a.more["memory_applied_by_bundle"] = {
+        identifier: entitlements for identifier, entitlements in available_by_bundle.items() if entitlements
+    }
+    a.more["memory_applied"] = available_by_bundle.get(a.original, [])
+    old_preferences = {
+        "increased_memory": bool(old.options.get("increased_memory", False)),
+        "extended_virtual_addressing": bool(old.options.get("extended_virtual_addressing", False)),
+    }
+    memory_changed = old_preferences != memory
+    previous_by_bundle = old.more.get("memory_applied_by_bundle")
+    if isinstance(previous_by_bundle, dict):
+        memory_changed |= previous_by_bundle != a.more["memory_applied_by_bundle"]
+    else:
+        memory_changed |= any(need.increased_memory or need.extended_virtual_addressing for need in needs) or \
+            bool(old.more.get("memory_applied"))
+    why = "memory enhancements changed" if memory_changed else "a newer version" if newer else \
+        reason_to_sign(a, given, time.time())
     if not why:
         provided(a, given)
         return _Ready(a, old, given)
@@ -154,7 +200,7 @@ def _renew(app: "App", task: Task, developer: Developer, old: Installed,
     a.cert_serial = given.identity.serial
     keep: dict = {}
     with Ipa(path) as ipa:
-        make(app, task, ipa, choices.build(a.options, shelf), given, a, keep)
+        make(app, task, ipa, options, given, a, keep)
     return _Ready(a, old, given, keep)
 
 

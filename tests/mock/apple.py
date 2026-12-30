@@ -66,6 +66,7 @@ class MockApple:
         # the developer services
         self.free = True
         self.udids, self.certs, self.apps, self.groups = [], {}, {}, {}
+        self.app_capabilities = {}
         self.max_certs = 1
         self.portal_errors = {}   # endpoint -> list of errors: an exception, a code, or ("lost", exception)
         self.patch_status = []
@@ -200,7 +201,10 @@ class MockApple:
             caps = [c["relationships"]["capability"]["data"]["id"]
                     for c in d["data"]["relationships"]["bundleIdCapabilities"]["data"]]
             self.requests.append(("PATCH", headers, caps))
-            return (self.patch_status.pop(0) if self.patch_status else 200), b"{}"
+            status = self.patch_status.pop(0) if self.patch_status else 200
+            if 200 <= status < 300:
+                self.app_capabilities[d["data"]["id"]] = set(caps)
+            return status, b"{}"
         q = plistlib.loads(body)
         self.requests.append((name, headers, q))
         if not self.tokens.get(headers["x-apple-gs-token"]):
@@ -267,6 +271,7 @@ class MockApple:
         app = {"appIdId": "APP%d" % len(self.apps), "identifier": q["identifier"], "name": q["name"], "features": {},
                "expirationDate": self.now + datetime.timedelta(days=7)}
         self.apps[app["appIdId"]] = app
+        self.app_capabilities[app["appIdId"]] = set()
         return {"appId": app}
 
     def p_updateAppId(self, q):
@@ -298,8 +303,11 @@ class MockApple:
                         "get-task-allow": True, "keychain-access-groups": [TEAM + ".*"]}
         if app.get("groups"):
             entitlements["com.apple.security.application-groups"] = app["groups"]
-        if self.named("PATCH"):
+        capabilities = self.app_capabilities.get(app["appIdId"], set())
+        if "INCREASED_MEMORY_LIMIT" in capabilities:
             entitlements["com.apple.developer.kernel.increased-memory-limit"] = True
+        if "EXTENDED_VIRTUAL_ADDRESSING" in capabilities:
+            entitlements["com.apple.developer.kernel.extended-virtual-addressing"] = True
         return b"0\x82CMS" + plistlib.dumps({
             "UUID": hashlib.md5(os.urandom(8)).hexdigest(), "Name": "iOS Team Provisioning Profile: " + full,
             "TeamIdentifier": [TEAM], "Entitlements": entitlements, "ProvisionedDevices": list(self.udids),
