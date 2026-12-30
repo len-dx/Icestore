@@ -420,6 +420,14 @@ def inside(rig, *folders):  # noqa: F811
             rig.device.files[base + "/LCAppInfo.plist"] = bytearray(plistlib.dumps(about))
 
 
+def test_copy_local_ipa_to_selected_container(rig, device):  # noqa: F811
+    container(rig).done()
+    path = rig.ipa()
+    expected = path.read_bytes()
+    rig.start("apps/%s/guest-ipa" % LC, body_file=path).answer("Copy IPA").done()
+    assert device.files[LC + "//Documents/Icestore-" + rig.task.id + ".ipa"] == expected
+
+
 def test_livecontainer_gets_its_group(rig, device):  # noqa: F811
     container(rig).done()
     app = rig.app.library.registry.get(LC)

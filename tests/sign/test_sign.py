@@ -269,6 +269,16 @@ def test_needs(path):
         assert len(signer.needs(ipa, Options(extensions="drop"))) == 1
 
 
+@pytest.mark.parametrize("key", [signer.MEMORY, "com.apple.developer.kernel.extended-virtual-addressing"])
+def test_memory_for_extension_with_own_app_id(tmp_path, key):
+    files = build.app_files()
+    files[build.WIDGET + "Widget"] = build.macho(signature=build.signed_with({key: True}))
+    with Ipa(build.write_ipa(tmp_path / "widget.ipa", files)) as ipa:
+        assert signer.needs(ipa, Options(increased_memory=True, single_app_id=False))[1].increased_memory
+        assert not signer.needs(ipa, Options(increased_memory=True))[1].increased_memory
+        assert not signer.needs(ipa, Options(single_app_id=False))[1].increased_memory
+
+
 def test_signs_everything(path, identity):
     seen = []
     before = path.read_bytes()

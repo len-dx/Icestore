@@ -69,7 +69,7 @@ class AShellHost:
     def copy(self, text: str) -> bool:
         return self._works(["pbcopy"], text.encode()[-MAX_COPY:].decode(errors="ignore").encode())
 
-    def save(self, name: str, data: bytes) -> str:
+    def save(self, name: str, data: bytes | Path) -> str:
         Store(Path.home() / "Documents").write(name, data)
         return "%s in the Files app, under On My iPhone, a-Shell" % name
 

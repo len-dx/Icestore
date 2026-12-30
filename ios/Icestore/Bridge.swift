@@ -66,6 +66,14 @@ private func answer(_ message: [String: Any]) throws -> [String: Any] {
                 "identifier": bundle.bundleIdentifier ?? "", "ios": "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"]
     case "interfaces": return ["text": networks()]
     case "next": return Events.shared.next()
+    case "lock":
+        UserDefaults.standard.set(message["enabled"] as? Bool == true, forKey: "lockInterface")
+    #if ICE_EXTRAS
+    case "status":
+        let expiry = message["expiry"] as? Double ?? 0
+        let count = message["count"] as? Int ?? 0
+        DispatchQueue.main.async { Extras.status(expiry, count: count) }
+    #endif
     case "show":
         guard let value = message["url"] as? String, let url = URL(string: value),
               url.scheme == "http", url.host == "127.0.0.1", url.port != nil else { return [:] }

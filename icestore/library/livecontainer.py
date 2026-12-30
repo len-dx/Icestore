@@ -43,6 +43,10 @@ def installed(app: "App") -> Installed | None:
     return next((a for a in app.library.registry.all() if (p := of(a)) and p.hosts), None)
 
 
+def multiple(app: "App") -> bool:
+    return sum(1 for a in app.library.registry.all() if (p := of(a)) and p.hosts) > 1
+
+
 # links
 
 
@@ -66,6 +70,8 @@ def outdated(a: Installed) -> bool:
 
 def give_certificate(app: "App", task: Task, a: Installed) -> dict:
     """iOS does not say which app opens a link, hence the warning."""
+    if multiple(app) or app.host.name == "a-shell" or app.host.own_identifier:
+        raise UserError("Export a password-protected certificate in Settings and import it in the intended instance.")
     answer = task.ask(Question(
         "Give LiveContainer your certificate?",
         "It then runs apps without JIT. The certificate and its key let LiveContainer sign apps in your name.\n"
@@ -132,6 +138,8 @@ def open_guest(app: "App", task: Task, a: Installed) -> dict:
             raise Cancelled
         guest = next(g for g in found if g.folder == answer["app"])
         if answer["button"] == "open":
+            if multiple(app):
+                raise UserError("Several copies handle this link. Open the guest in the intended copy or use Open with JIT.")
             if not app.host.open_url(launch_link(guest.folder)):
                 raise UserError(NOT_OPEN)
             return {"text": "%s is open in LiveContainer." % guest.name}

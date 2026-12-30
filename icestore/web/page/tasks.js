@@ -87,11 +87,18 @@ export function renderQuestion(q, send) {
       e.preventDefault();
       const values = { button: pressed };
       for (const input of form.querySelectorAll("[name]")) {
-        values[input.name] = input.type === "checkbox" ? (input.checked ? "1" : "") : input.value;
+        if (input.type !== "file") values[input.name] = input.type === "checkbox" ? (input.checked ? "1" : "") : input.value;
       }
       const buttons = form.querySelectorAll("button");
       for (const b of buttons) b.disabled = true;
       try {
+        if (pressed !== "cancel") {
+          for (const input of form.querySelectorAll('input[type="file"][name]')) {
+            const ids = [];
+            for (const file of input.files) ids.push((await api("POST", `credentials/${q.id}`, file)).id);
+            values[input.name] = ids.join(",");
+          }
+        }
         await send(values);
       } catch (problem) {
         notice(problem.message);

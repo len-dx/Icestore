@@ -69,7 +69,21 @@ def newest(app: StoreApp, ios: tuple[int, ...] | None, early: bool) -> Version |
     return best
 
 
-def available(installed: list[Installed], catalog: Catalog, ios: tuple[int, ...] | None) -> list[Update]:
+def selected(app: StoreApp, ios, channel: str, early: bool) -> Version | None:
+    if channel == "auto":
+        return newest(app, ios, early)
+    if channel == "stable":
+        return newest(app, ios, False)
+    candidates = [v for v in app.versions if runs_on(v, ios) and
+                  (channel == "nightly" or not any(p[0] <= 1 for p in _parts(v.version)))]
+    best = None
+    for v in candidates:
+        if not best or compare(v.version, best.version) > 0:
+            best = v
+    return best
+
+
+def available(installed: list[Installed], catalog: Catalog, ios: tuple[int, ...] | None, prefs=None) -> list[Update]:
     """An app stays with the source it came from. One that came from a file, or whose source is gone, takes the
     first source that has a newer one."""
     result, there = [], {s.url for s in catalog.sources()}
@@ -77,7 +91,10 @@ def available(installed: list[Installed], catalog: Catalog, ios: tuple[int, ...]
         for o in catalog.offers(a.original):
             if a.source in there and o.source.url != a.source:
                 continue
-            v = newest(o.app, ios, is_early(a.version) or o.app.beta)
+            pref = (prefs or {}).get(a.original, {})
+            v = selected(o.app, ios, pref.get("channel", "auto"), is_early(a.more.get("source_version", a.version)) or o.app.beta)
+            if v and v.version == pref.get("ignore"):
+                continue
             if v and is_newer(v, a):
                 result.append(Update(a, v, o.source))
                 break
@@ -85,9 +102,10 @@ def available(installed: list[Installed], catalog: Catalog, ios: tuple[int, ...]
 
 
 def is_newer(v: Version, a: Installed) -> bool:
-    order = compare(v.version, a.version)
-    if order == 0 and v.build and a.build:
-        order = compare(v.build, a.build)
+    order = compare(v.version, a.more.get("source_version", a.version))
+    build = a.more.get("source_build", a.build)
+    if order == 0 and v.build and build:
+        order = compare(v.build, build)
     # A nightly build often keeps its number; then the date tells.
     return order > 0 or order == 0 and 0 < a.released < v.date
 

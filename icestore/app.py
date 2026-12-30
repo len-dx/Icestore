@@ -5,7 +5,7 @@ import platform
 import threading
 import time
 
-from . import __version__
+from . import __version__, update
 from .account import AccountPart
 from .anisette import coreadi
 from .anisette.engine import Engine
@@ -30,7 +30,9 @@ REMOTE_IDENTITY = "anisette-remote.json"
 SETTINGS = "settings.json"
 RESTARTABLE = ("setup", "anisette", "anisette-source", "signin", "team", "signout", "export", "import",
                "vpn", "pair", "pairing-import", "pairing-export", "check", "remove", "clean", "source",
-               "jit", "guests", "transfer-out", "transfer-in", "give-pairing", "give-certificate")
+               "jit", "guests", "transfer-out", "transfer-in", "give-pairing", "give-certificate",
+               "dashboard", "preferences", "install-defaults", "sources-export", "documents", "retain",
+               "diagnostics", "jit-options", "inspect", "self-update")
 NEW_CODE_AFTER = 90  # seconds; Apple's codes change every 30 to 60
 
 
@@ -64,6 +66,7 @@ class App:
         self.address = ""  # where the page's server is, once it runs
         saved = store.read_json(SETTINGS, {})
         self.settings: dict = saved if isinstance(saved, dict) else {}
+        self.settings_lock = threading.RLock()
         self.anisette = self._make_provider()
         self.provider = CurrentProvider(self)
         # Kept here because the page asks several times a second.
@@ -75,10 +78,12 @@ class App:
         self.api = Api(self.tasks, self.state)
         self.api.route("POST", "anisette/setup")(lambda r: self.tasks.start("setup", {}, self.get_library).public())
         self.api.route("POST", "anisette/test")(lambda r: self.tasks.start("anisette", {}, self._test).public())
+        self.api.route("POST", "anisette/reset")(lambda r: self.tasks.start("anisette", {}, self._reset).public())
         self.api.route("POST", "anisette/source")(
             lambda r: self.tasks.start("anisette-source", {}, self._choose_source).public())
         self.api.route("POST", "log/copy")(lambda r: {"copied": host.copy("\n".join(log.tail()))})
         self.api.route("POST", "stop")(lambda r: self.stopping.set())
+        self.api.route("POST", "self-update")(lambda r: self.tasks.start("self-update", {}, self._update).public())
         self.account = AccountPart(self)
         self.device = DevicePart(self)
         self.jit = JitPart(self)
@@ -93,13 +98,36 @@ class App:
 
     def state(self) -> dict:
         return {"version": __version__, "native": bool(self.host.own_identifier),
+                "can_update": bool(update.RELEASES and update.PUBLIC_KEY and self.host.name == "a-shell"),
                 "setup": self.setup_state(), "accounts": self.account.state(),
                 "device": self.device.state(), "apps": self.library.state(), "store": self.shop.state(),
                 "jit": self.jit.state(), "anisette": {"registered": self._registered, "server": self._server}}
 
+    def _update(self, task):
+        if self.host.name != "a-shell" or not update.RELEASES or not update.PUBLIC_KEY:
+            raise UserError("Signed release updates are not configured for this build.")
+        if not self.store.path(update.APP, __version__, update.ARCHIVE).is_file():
+            raise UserError("Install the current archive before updating.")
+        task.step("check", "Checking the signed release manifest")
+        try:
+            release = update.check(self.client, self.store, self.ios)
+            if not release:
+                return {"text": "No newer compatible release found."}
+            if task.ask(Question("Update Icestore to " + release.version + "?",
+                    "The launcher keeps the current version for recovery.",
+                    buttons=[Button("ok", "Update"), Button("cancel", "Cancel", "plain")]))["button"] != "ok":
+                raise Cancelled
+            task.step("download", "Downloading Icestore")
+            update.apply(self.client, self.store, release, task.progress)
+        except update.BadRelease:
+            raise UserError("The release could not be verified.") from None
+        return {"text": "Restart Icestore to use the update."}
+
     def set(self, name: str, value) -> None:
-        self.settings = {**self.settings, name: value}
-        self.store.write_json(SETTINGS, self.settings)
+        with self.settings_lock:
+            settings = {**self.settings, name: value}
+            self.store.write_json(SETTINGS, settings)
+            self.settings = settings
 
     @property
     def _server(self) -> str:
@@ -123,6 +151,17 @@ class App:
                                             store.path("work")), service, load, save)
         self._registered = provider.identity.read() is not None
         return provider
+
+    def _reset(self, task: Task) -> dict:
+        answer = task.ask(Question("Reset Anisette?", "This removes the active Anisette registration. "
+            "You may need to register again and sign in. Pairing and signing keys stay on this device.",
+            buttons=[Button("cancel", "Cancel"), Button("reset", "Reset registration", "danger")]))
+        if answer["button"] != "reset":
+            raise Cancelled
+        self.store.remove(REMOTE_IDENTITY if self._server else IDENTITY)
+        self.anisette = self._make_provider()
+        self._last = None
+        return {"text": "Registration reset. Run Test Anisette to register again."}
 
     def _choose_source(self, task: Task) -> dict:
         url, why = self._server, ""

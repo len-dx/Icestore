@@ -73,6 +73,10 @@ function filesField(f) {
 }
 
 function field(f) {
+  if (f.kind === "credentials") {
+    const multiple = f.name === "profiles";
+    return el("label", {}, f.label, el("input", { type: "file", name: f.name, multiple }));
+  }
   if (f.kind === "icon") return iconField(f);
   if (f.kind === "files") return filesField(f);
   if (f.kind === "choice") {

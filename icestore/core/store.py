@@ -32,7 +32,7 @@ class Store:
         except FileNotFoundError:
             return None
 
-    def write(self, name: str, data: bytes) -> None:
+    def write(self, name: str, data: bytes | Path) -> None:
         path = self.path(name)
         part = path.with_name("%s.%s.new" % (path.name, secrets.token_hex(4)))
 
@@ -41,7 +41,11 @@ class Store:
             try:
                 fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
                 with open(fd, "wb") as f:
-                    f.write(data)
+                    if isinstance(data, Path):
+                        with data.open("rb") as source:
+                            shutil.copyfileobj(source, f, 1024 * 1024)
+                    else:
+                        f.write(data)
                     f.flush()
                     os.fsync(f.fileno())
                 os.replace(part, path)

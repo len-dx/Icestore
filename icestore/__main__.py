@@ -143,8 +143,11 @@ def _days(args: list[str]) -> float | None:
 
 def refresh(host, store: Store, running: Running | None, days: float) -> int:
     apps = Registry(store).all()
+    if not apps:
+        print("There is no app to refresh yet.")
+        return 1
     soon = [a.identifier for a in apps if a.expires - time.time() < days * 86400]
-    if apps and not soon:
+    if not soon:
         print("No app expires in less than %g days." % days)
         return 0
     if running:  # only one Icestore talks to the device at a time

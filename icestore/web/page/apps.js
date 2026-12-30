@@ -3,7 +3,7 @@
 import { setupRows } from "./setup.js";
 import { api, state } from "./state.js";
 import { closeSheet, showSheet, startTask } from "./tasks.js";
-import { button, el, fileButton, notice, row } from "./ui.js";
+import { button, el, fileButton, notice, row, size } from "./ui.js";
 
 const DAY = 86400;
 const SOON = 2; // days
@@ -35,14 +35,25 @@ function appSheet(app, update) {
     el("p", { class: "text" }, [`Version ${app.version}`, app.id, `Works until ${until}`,
       update && `Version ${update.version} is in ${update.source}`,
       app.account && `Signed with ${app.account}`,
+      app.manual && "Renew manually with your P12 and profiles.",
       app.file ? "" : "Icestore does not have its file any more. To change it, install it again.",
     ].filter(Boolean).join("\n")),
     el("div", { class: "buttons" },
       update ? act("Update", () => startTask("update", { ids: [app.id] })) : null,
-      act("Refresh", () => startTask("refresh", { ids: [app.id] }), update ? "plain" : "main"),
-      ...app.actions.filter((a) => !state.now.native || a.do !== "certificate")
+      app.manual ? null : act("Refresh", () => startTask("refresh", { ids: [app.id] }), update ? "plain" : "main"),
+      ...app.actions.filter((a) => (!state.now.native && !state.now.apps.export_certificate) || a.do !== "certificate")
         .map((a) => act(a.label, () => startTask(`${path(app)}/${a.do}`), "plain")),
+      app.actions.some(a => a.do === "certificate") && (state.now.native || state.now.apps.export_certificate) ?
+        act("Export certificate for manual import", () => startTask("certificates/export"), "plain") : null,
       app.file ? act("Change or install again", () => startTask(path(app) + "/change"), "plain") : null,
+      app.file ? act("Inspect original IPA", () => startTask(path(app) + "/inspect"), "plain") : null,
+      act("JIT settings", () => startTask(path(app) + "/jit-options"), "plain"),
+      app.actions.some(a => a.do === "guests") ?
+        fileButton("Copy local IPA to this instance", file => startTask(path(app) + "/guest-ipa", file)) : null,
+      act("Back up documents", () => startTask(path(app) + "/backup"), "plain"),
+      fileButton("Restore documents", (file) => startTask(path(app) + "/restore", file)),
+      app.file ? act(app.retained ? "Check removal" : "Keep reinstall copy", () => startTask(path(app) + "/retain"), "plain") : null,
+      app.retained ? act("Discard copy", () => startTask(`retained/${app.id}/forget`), "plain") : null,
       act("Delete", () => startTask(path(app) + "/remove"), "danger"),
       button("Close", closeSheet, "plain")));
 }
@@ -107,12 +118,22 @@ export function appsView(now) {
       "install them again to refresh them.") : null,
     ready ? null : el("p", {}, "Set up Icestore first. You do this once."),
     ready ? null : setupRows(now),
+    now.apps.panels?.length ? el("ul", { class: "rows" }, now.apps.panels.map(({ name, values }) =>
+      row(name, Object.entries(values).map(([k, v]) => k === "expiry" ?
+        (v ? "Next expiry: " + new Date(v * 1000).toLocaleString() : "No apps") :
+        k === "space" ? `${size(v)} free` : `Updates: ${v}`).join(" · ")))) : null,
     list.length ? el("ul", { class: "rows apps" }, list.map((a) => appRow(a, updates.get(a.id)))) : null,
+    now.apps.inactive?.length ? el("section", {}, el("h2", {}, "Inactive"),
+      el("ul", { class: "rows" }, now.apps.inactive.map(a => row(a.name, `Version ${a.version} · IPA and install settings only`,
+        button("Reactivate", () => startTask(`retained/${a.id}/activate`)),
+        button("Discard", () => startTask(`retained/${a.id}/forget`), "danger"))))) : null,
     ready && !list.length ? el("p", {}, "No apps yet. Choose an IPA file, or enter the address of one.") : null,
     el("div", { class: "actions" },
       updates.size ? button("Update all", () => startTask("update")) : null,
       list.length ? button("Refresh all", () => startTask("refresh"), updates.size ? "plain" : "main") : null,
-      ready ? fileButton("Install from a file", installFile, list.length ? "plain" : "main") : null,
+      list.length ? button("Refresh expiring", () => startTask("refresh/due"), "plain") : null,
+      now.apps.retry ? button(`Retry skipped (${now.apps.retry})`, () => startTask("refresh/retry"), "plain") : null,
+      fileButton(ready ? "Install from a file" : "Sign an IPA with P12", installFile, list.length || !ready ? "plain" : "main"),
       ready ? button("From a link", async () => linkSheet(), "plain") : null),
   ];
 }

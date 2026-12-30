@@ -1,0 +1,51 @@
+include:
+  - project.yml
+settings:
+  base:
+    ICE_GROUP: group.org.icestore.app
+    CODE_SIGN_ENTITLEMENTS: Shared.entitlements
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ICE_EXTRAS"
+targets:
+  Icestore:
+    sources:
+      - Shared
+    dependencies:
+      - target: IceWidgets
+        embed: true
+      - target: IceShare
+        embed: true
+  IceWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Shared, Widgets]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.icestore.app.widgets
+        APPLICATION_EXTENSION_API_ONLY: YES
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleVersion: "1"
+        IceGroup: "$(ICE_GROUP)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  IceShare:
+    type: app-extension
+    platform: iOS
+    sources: [Share]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.icestore.app.share
+        APPLICATION_EXTENSION_API_ONLY: YES
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleVersion: "1"
+        IceGroup: "$(ICE_GROUP)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShareController"
+          NSExtensionAttributes:
+            NSExtensionActivationRule: 'SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $attachment, ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.apple.itunes.ipa").@count == 1).@count == 1'

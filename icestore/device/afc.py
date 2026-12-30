@@ -80,6 +80,10 @@ class Afc:
         names = self._do(LIST, path.encode() + b"\0", what=path).decode("utf-8", "replace").split("\0")
         return [n for n in names if n not in ("", ".", "..")]
 
+    def info(self, path: str) -> dict[str, str]:
+        fields = self._do(10, path.encode() + b"\0", what="file information").decode().split("\0")
+        return dict(zip(fields[::2], fields[1::2]))
+
     def _open(self, path: str, mode: int) -> bytes:
         handle = self._do(OPEN, struct.pack("<Q", mode) + path.encode() + b"\0", what=path)
         if len(handle) != 8:

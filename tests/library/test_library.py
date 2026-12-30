@@ -152,10 +152,141 @@ def test_shelf_holds_one_of_each_and_cleans(tmp_path):
 # installing
 
 
+def test_panel_grants_and_safe_mode(rig):
+    rig.start("panels", data=b'{"name":"Today","permissions":["expiry","space"]}').answer("Allow panel", expiry="1").done()
+    assert rig.app.library.state()["panels"] == [{"name": "Today", "values": {"expiry": 0}}]
+    rig.app.set("preferences", {"safe": "1"})
+    assert not rig.app.library.state()["panels"]
+    rig.start("panels", data=b'{"name":"No","permissions":["accounts"]}')
+    assert rig.task.wait(5) and rig.task.state == "failed"
+
+
+def test_retain_through_manual_removal_and_reactivate(rig):
+    rig.install(name="Kept").done()
+    route = "apps/" + NEW + "/retain"
+    rig.start(route).answer("Keep a reinstall copy").done()
+    assert "still installed" in rig.start(route).done()
+    rig.device.apps.clear()
+    assert "Inactive" in rig.start(route).done()
+    assert rig.open().library.state()["inactive"][0]["id"] == NEW
+    rig.start("retained/" + NEW + "/activate")
+    assert next(f.value for f in rig.asked("Install").fields if f.name == "name") == "Kept"
+    rig.answer("Install", extensions="keep", identifier=NEW, name="Kept").done()
+    assert NEW in rig.device.apps and not rig.app.library.state()["inactive"]
+
+
+def test_manual_install_rejects_wrong_device(rig):
+    from icestore.apple.identity import export_p12
+    rig.upload(rig.ipa()).answer("Install", button="manual", extensions="keep")
+    question = rig.asked("Sign with P12")
+    route, params = rig.app.api.find("POST", "credentials/" + question.id)
+    for data in (export_p12(build.make_identity(), "temporary"), build.make_profile(devices=["different"])):
+        route.call(Request(params, data=data))
+    rig.answer("Sign with P12", button="install", p12="0", profiles="1", password="temporary")
+    assert rig.task.state == "failed" and "matching valid profile" in rig.task.error["text"]
+    assert not rig.device.apps and not rig.app.library._credentials
+
+
+def test_documents_roundtrip_never_overwrites(rig, tmp_path):
+    rig.install().done()
+    root = NEW + "//Documents"
+    rig.device.folders.add(root + "/Folder")
+    rig.device.files[root + "/Folder/data"] = b"before"
+    rig.start("apps/" + NEW + "/backup").answer("Back up documents", password="example-pass").done()
+    data = next(v for k, v in rig.host.saved.items() if k.endswith(".icedocs"))
+    assert b"before" not in data
+    upload = tmp_path / "import.icedocs"
+    upload.write_bytes(data)
+    rig.device.files[root + "/Folder/data"] = b"after"
+    rig.start("apps/" + NEW + "/restore", body_file=upload).answer("Restore documents", password="example-pass").done()
+    assert rig.device.files[root + "/Folder/data"] == b"after"
+    assert rig.device.files[root + "/Restored-" + rig.task.id + "/Folder/data"] == b"before"
+
+
+def test_preferences_dashboard_and_history(rig):
+    rig.start("preferences").answer("Appearance", theme="oled", accent="mint", days="5", checks="day").done()
+    assert rig.open().library.preferences()["theme"] == "oled"
+    rig.install().done()
+    assert NEW in rig.start("developer").done()
+    assert any(NEW in ids for ids in rig.app.settings["known_ids"].values())
+    assert rig.app.library.due() == []
+    rig.start("refresh").done()
+    assert rig.app.state()["apps"]["history"][0]["done"] == 1
+
+
+def test_preset_preview_and_delete(rig):
+    rig.install(button="preview", save_as="Reader", UIRequiresFullScreen="off", file_sharing="1")
+    rig.answer("Install", button="preview", extensions="keep", preset="Reader")
+    values = {f.name: f.value for f in rig.asked("Install").fields}
+    assert values["UIRequiresFullScreen"] == "off" and values["file_sharing"] == "1"
+    rig.answer("Install", button="preview", extensions="keep", forget_preset="Reader")
+    rig.answer("Install", extensions="keep", button="cancel")
+    assert rig.app.settings["presets"] == {} and not rig.device.apps
+
+
+def test_jit_preferences_and_registration_reset(rig):
+    rig.install().done()
+    rig.start("apps/" + NEW + "/jit-options").answer("JIT for", mode="detach").done()
+    assert rig.open().library.registry.get(NEW).more["jit_mode"] == "detach"
+    rig.start("anisette/reset").answer("Reset Anisette", button="reset").done()
+    assert rig.app.device.record and not rig.app.state()["anisette"]["registered"]
+
+
+def test_refresh_failure_can_be_retried(rig):
+    rig.install().done()
+    record = rig.app.device.record
+    rig.app.device.record = None
+    rig.start("refresh")
+    assert rig.task.wait(5) and rig.task.state == "failed"
+    assert rig.app.settings["retry"] == [NEW]
+    rig.app.device.record = record
+    rig.start("refresh/retry").done()
+    assert rig.app.settings["retry"] == []
+    assert [r["failed"] for r in rig.app.settings["history"]] == [0, 1]
+
+
+def test_source_check_interval(rig):
+    seen = []
+    rig.app.shop.catalog.start_refresh = seen.append
+    for prefs in ({}, {"checks": "day"}, {"checks": "off"}, {"safe": "1"}):
+        rig.app.set("preferences", prefs)
+        rig.app.shop._refresh_sources(Request({}, json={}))
+    rig.app.shop._refresh_sources(Request({}, json={"now": True}))
+    assert seen == [3600, 86400, 0]
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_export_without_installing(rig, tmp_path, manual):
+    from icestore.apple.identity import export_p12
+    from icestore.sign.ipa import Ipa, peek
+    out = tmp_path / "saved.ipa"
+    rig.host.save = lambda name, path: shutil.copyfile(path, out).name
+    rig.upload(rig.ipa()).answer("Install", button="manual" if manual else "export", extensions="keep",
+                                 version="3.1", build="107", minimum="16.1", skip0="1", background="audio,fetch",
+                                 UIRequiresFullScreen="on", documents="off", file_sharing="1")
+    if manual:
+        question = rig.asked("Sign with P12")
+        route, params = rig.app.api.find("POST", "credentials/" + question.id)
+        for data in (export_p12(build.make_identity(), "example"), build.make_profile()):
+            route.call(Request(params, data=data))
+        rig.answer("Sign with P12", button="export", p12="0", profiles="1", password="example")
+    assert "Signed IPA saved" in rig.done()
+    assert not rig.device.apps and not rig.app.library.registry.all() and not rig.signed
+    assert not rig.app.library._credentials
+    summary = peek(out)
+    with Ipa(out) as ipa:
+        assert ipa.main.info["UIRequiresFullScreen"] is True
+        assert ipa.main.info["UIBackgroundModes"] == ["audio", "fetch"]
+        assert ipa.main.info["UIFileSharingEnabled"] is True
+        assert ipa.main.info["LSSupportsOpeningDocumentsInPlace"] is False
+    assert (summary.version, summary.build, summary.min_os, summary.extensions) == ("3.1", "107", "16.1", [])
+
+
 def test_install_end_to_end(rig, tmp_path):
     q = rig.upload(rig.ipa()).asked("Install Test App")
     assert "camera" in q.text and "Apple Watch" in q.text and "com.a.app" in q.text
-    assert {f.name: f.value for f in q.fields if not f.more} == {"extensions": "keep"}
+    assert {f.name: f.value for f in q.fields if not f.more} == {
+        "extensions": "keep", "increased_memory": "", "file_sharing": ""}
     text = rig.answer("Install", icon="", extensions="keep").done()
     assert "Test App is installed" in text and "Trust" in text
     app = rig.app.library.registry.get(NEW)
@@ -167,6 +298,15 @@ def test_install_end_to_end(rig, tmp_path):
     assert shown[0]["id"] == NEW and shown[0]["file"]
     assert "Trust" in rig.install().done()  # the only app of this developer
     assert len(rig.app.library.registry.all()) == 1 and len(rig.apple.named("submitDevelopmentCSR")) == 1
+
+
+def test_memory_request_without_profile_grant(rig, monkeypatch):
+    monkeypatch.setattr(install.Portal, "add_memory_limit", lambda *args: None)
+    assert "did not grant" in rig.install(increased_memory="1").done()
+    rig.app.set("install_defaults", {"extensions": "drop", "increased_memory": False})
+    rig.start("apps/%s/change" % NEW)
+    fields = {f.name: f.value for f in rig.asked("Install").fields}
+    assert fields["increased_memory"] == "1" and fields["extensions"] == "keep"
 
 
 def test_options_are_used_and_remembered(rig, tmp_path):

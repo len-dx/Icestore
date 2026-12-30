@@ -22,6 +22,7 @@ CHUNK = 1 << 20
 APP_GROUPS = "com.apple.security.application-groups"
 KEYCHAIN = "keychain-access-groups"
 MEMORY = "com.apple.developer.kernel.increased-memory-limit"
+EXTENDED_ADDRESSING = "com.apple.developer.kernel.extended-virtual-addressing"
 RESOURCES = "_CodeSignature/CodeResources"
 # iOS refuses watch apps and app clips signed this way; an app works without them.
 NEVER = ("Watch/", "WatchKit/", "com.apple.WatchPlaceholder/", "AppClips/")
@@ -60,6 +61,14 @@ class Options:
     increased_memory: bool = False
     file_sharing: bool = False
     lower_min_os: bool = False
+    excluded: list[str] = field(default_factory=list)
+    version: str = ""
+    build: str = ""
+    minimum: str = ""
+    documents: str = ""
+    background: str = ""
+    omit: list[str] = field(default_factory=list)
+    plist: dict[str, bool] = field(default_factory=dict)
 
 
 # For a bundle, by its original identifier: more keys for its Info.plist, and files (name -> content).
@@ -98,8 +107,8 @@ def kept(ipa: Ipa, options: Options) -> list[Bundle]:
 def _dropped(ipa: Ipa, options: Options) -> tuple[str, ...]:
     main = ipa.main.folder + "/"
     gone = [main + n for n in NEVER]
-    if options.extensions == "drop":
-        gone += [b.folder + "/" for b in ipa.bundles() if b.kind == "extension"]
+    gone += [b.folder + "/" for b in ipa.bundles() if b.kind == "extension"
+             and (options.extensions == "drop" or b.identifier in options.excluded)]
     return tuple(gone)
 
 
@@ -110,11 +119,16 @@ def needs(ipa: Ipa, options: Options) -> list[BundleNeed]:
         signature = ipa.signature(b)
         own = signature.entitlements if signature else {}
         groups = own.get(APP_GROUPS)
+        if b is ipa.main:
+            memory = options.increased_memory or own.get(MEMORY) is True
+        else:
+            memory = options.increased_memory and not options.single_app_id and (
+                own.get(MEMORY) is True or own.get(EXTENDED_ADDRESSING) is True)
         result.append(BundleNeed(
             b.identifier, b.name,
             [g for g in groups if isinstance(g, str) and re.fullmatch(r"group\.[\w.-]+", g, re.ASCII)]
             if isinstance(groups, list) else [],
-            b is ipa.main and (options.increased_memory or own.get(MEMORY) is True)))
+            memory))
     result.sort(key=lambda n: n.original != ipa.main.identifier)
     return result
 
@@ -197,7 +211,8 @@ class _Signing:
         self.finished = True
         info, used = infos[main.folder], [p for _, _, p in self.profiles.values()]
         groups = self.profiles[main.folder][2].entitlements.get(APP_GROUPS)
-        return Result(info["CFBundleIdentifier"], self.options.name or main.name, main.version, main.build,
+        return Result(info["CFBundleIdentifier"], self.options.name or main.name,
+                      self.options.version or main.version, self.options.build or main.build,
                       min(p.expires for p in used), sorted({p.uuid for p in used}),
                       groups if isinstance(groups, list) else [])
 
@@ -263,14 +278,28 @@ class _Signing:
                 info["BGTaskSchedulerPermittedIdentifiers"] = tasks + [
                     t.replace(b.identifier, new, 1) for t in tasks if isinstance(t, str) and b.identifier in t]
             info["CFBundleIdentifier"] = new
+            if b.identifier.startswith("org.icestore.app") and isinstance(info.get("IceGroup"), str):
+                group = info["IceGroup"]
+                assigned = self.profiles[b.folder][2].entitlements.get(APP_GROUPS, [])
+                if isinstance(assigned, list) and group + "." + self.identity.team_id in assigned:
+                    info["IceGroup"] = group + "." + self.identity.team_id
             info.pop("UISupportedDevices", None)  # the App Store's list of models
-            if o.lower_min_os:
-                info["MinimumOSVersion"] = "14.0"
+            if o.lower_min_os or o.minimum:
+                info["MinimumOSVersion"] = o.minimum or "14.0"
+            if o.version:
+                info["CFBundleShortVersionString"] = o.version
+            if o.build:
+                info["CFBundleVersion"] = o.build
         if b is self.ipa.main:
+            info.update(o.plist)
             if o.name:
                 info["CFBundleDisplayName"] = o.name
             if o.file_sharing:
                 info["UIFileSharingEnabled"] = info["LSSupportsOpeningDocumentsInPlace"] = True
+            if o.documents:
+                info["LSSupportsOpeningDocumentsInPlace"] = o.documents == "on"
+            if o.background:
+                info["UIBackgroundModes"] = o.background.split(",") if o.background != "none" else []
             if o.icon:
                 self._set_icon(b, info)
             info.update(self.extra_info)
@@ -345,6 +374,10 @@ class _Signing:
             return None
         profile, new = self.profiles[b.folder][2], self.profiles[b.folder][0]
         result = dict(profile.entitlements)
+        if b is self.ipa.main:
+            for key in self.options.omit:
+                if key not in ("application-identifier", "com.apple.developer.team-identifier", KEYCHAIN):
+                    result.pop(key, None)
         full = profile.app_id if not profile.app_id.endswith("*") else "%s.%s" % (profile.team, new)
         result["application-identifier"] = full
         signature = self.ipa.signature(b)

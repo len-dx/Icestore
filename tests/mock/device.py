@@ -361,7 +361,14 @@ class MockDevice:
             def status(code=0):
                 answer(1, struct.pack("<Q", code))
             path = root + head.rstrip(b"\0").decode("latin-1")
-            if action == 9:
+            if action == 10:
+                if path in self.files:
+                    answer(2, b"st_ifmt\0S_IFREG\0st_size\0" + str(len(self.files[path])).encode() + b"\0")
+                elif path in self.folders:
+                    answer(2, b"st_ifmt\0S_IFDIR\0")
+                else:
+                    status(8)
+            elif action == 9:
                 self.folders.add(path)
                 status()
             elif action == 3:

@@ -15,6 +15,7 @@ class Request:
     query: dict[str, str] = field(default_factory=dict)
     json: dict = field(default_factory=dict)
     body_file: Path | None = None  # an upload; removed after the handler unless it moved it away
+    data: bytes = field(default=b"", repr=False)
 
 
 @dataclass
@@ -32,6 +33,7 @@ class Route:
     pattern: re.Pattern
     call: Callable[[Request], object]
     upload: bool
+    memory_limit: int = 0
 
 
 class Missing(Exception):
@@ -51,12 +53,12 @@ class Api:
         self.route("POST", "tasks/{id}/cancel")(self._cancel)
         self.route("POST", "interrupted/{id}/forget")(lambda r: self.tasks.forget(self._old(r)["id"]))
 
-    def route(self, method: str, pattern: str, upload: bool = False):
+    def route(self, method: str, pattern: str, upload: bool = False, memory_limit: int = 0):
         """Registers a handler: `route("GET", "apps/{id}")`. What it returns is sent as JSON."""
         parts = [r"(?P<%s>[^/]+)" % p[1:-1] if p.startswith("{") else re.escape(p) for p in pattern.split("/")]
 
         def add(call):
-            self.routes.append(Route(method, re.compile("/".join(parts)), call, upload))
+            self.routes.append(Route(method, re.compile("/".join(parts)), call, upload, memory_limit))
             return call
         return add
 

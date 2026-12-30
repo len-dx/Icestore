@@ -45,7 +45,9 @@ class JitPart:
         try:
             with Connection(app, task) as connection:
                 session = self._ready(task, connection)
-                stays = jit.answers(session.properties) and (always or self._asks(task, record))
+                mode = record.more.get("jit_mode", "auto")
+                stays = jit.answers(session.properties) and mode != "detach" and (
+                    always or mode == "keep" or self._asks(task, record))
                 task.step("open", "Opening %s" % name)
                 process = debug.launch(session, record.identifier, stays, list(arguments))
                 d = Debugger.open(session)
@@ -59,7 +61,7 @@ class JitPart:
                 if not stays:
                     d.close()
                     text = "%s is open with JIT." % name
-                    if jit.answers(session.properties):
+                    if jit.answers(session.properties) and mode != "detach":
                         text += "\nThis app does not ask for memory the way this device needs it, so JIT may not work in " \
                                 "it. Look for a newer version of the app."
                     return {"text": text}

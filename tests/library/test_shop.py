@@ -80,12 +80,29 @@ def test_source_is_shown_before_it_is_added(rig, web):  # noqa: F811
     assert rig.task.wait(5) and "no connection" in rig.task.error["text"]
 
 
+def test_collections_channels_and_ignore(rig, web):  # noqa: F811
+    web.source(app("com.a.app", versions=[version("4-nightly"), version("3-beta"), version("2")]))
+    rig.install().done()
+    route, _ = rig.app.api.find("POST", "store/preferences")
+    def set_pref(key, value):
+        route.call(Request(json={"source": SID, "id": "com.a.app", "key": key, "value": value}))
+    assert not get(rig, "store", view="favorite")["total"]
+    set_pref("favorite", True)
+    assert get(rig, "store", view="favorite")["total"] == 1
+    for channel, expected in [("stable", "2"), ("beta", "3-beta"), ("nightly", "4-nightly")]:
+        set_pref("channel", channel)
+        assert rig.app.shop.updates()[0].version.version == expected
+    set_pref("ignore", "4-nightly")
+    assert not rig.app.shop.updates()
+
+
 def test_lists_and_app_page(rig, web):  # noqa: F811
     web.source(*(app("com.x%d" % i, "App %03d" % i) for i in range(100)),
                app("com.a.app", "Mine", versions=[version("3.0", minOSVersion="99"), version("2.0")], iconURL="i.png",
                    developerName="Dev"), news=[{"title": "N", "appID": "com.a.app"}])
     first = get(rig, "store")
     assert first["total"] == 101 and len(first["list"]) == 40 and first["list"][0]["name"] == "App 000"
+    assert [a["id"] for a in get(rig, "store", view="featured")["list"]] == ["com.a.app"]
     assert get(rig, "store", **{"from": "80"})["list"][-1]["name"] == "Mine"
     page = get(rig, "store/app", source=SID, id="com.a.app")
     assert page["best"] == 1 and page["version"] == "2.0" and [v["fits"] for v in page["versions"]] == [False, True]
@@ -115,6 +132,31 @@ def test_install_an_older_version_then_update(rig, web):  # noqa: F811
     assert rig.app.state()["store"]["updates"] == [] and rig.signed == []
     rig.start("update")
     assert rig.task.wait(5) and "no update" in rig.task.error["text"]
+
+
+def test_decline_added_permission(rig, web):  # noqa: F811
+    rig.install().done()
+    release = web.app("2.0")
+    data = rig.ipa(CFBundleShortVersionString="2.0", NSMicrophoneUsageDescription="Record audio").read_bytes()
+    web.files[release["downloadURL"]] = data
+    release["size"] = len(data)
+    web.source(app("com.a.app", versions=[release]))
+    rig.start("update")
+    assert "Record audio" in rig.asked("New permissions").text
+    assert "not accepted" in rig.answer("New permissions", button="skip").done()
+    assert rig.app.library.registry.get(NEW).version != "2.0"
+
+
+def test_manual_update_asks_for_credentials(rig, web):  # noqa: F811
+    rig.install().done()
+    old = rig.app.library.registry.get(NEW)
+    old.more["manual_signing"] = True
+    rig.app.library.registry.put(old)
+    web.source(app("com.a.app", versions=[web.app("2.0")]))
+    rig.start("update", json={"ids": [NEW]}).answer("Install", identifier=NEW, extensions="keep")
+    rig.answer("Sign with P12", button="cancel")
+    assert rig.task.state == "cancelled"
+    assert rig.app.library.registry.get(NEW).version == old.version
 
 
 def test_wrong_checksum_is_refused(rig, web):  # noqa: F811

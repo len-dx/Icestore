@@ -3,7 +3,7 @@
 
 import { api, state } from "./state.js";
 import { closeSheet, showSheet, startTask } from "./tasks.js";
-import { button, el, notice, size } from "./ui.js";
+import { button, el, fileButton, notice, size } from "./ui.js";
 
 const LOADING_AT_ONCE = 3; // pictures; WebKit has six connections, and the rest of the page needs some
 export const storeRoot = el("div", {});
@@ -67,7 +67,7 @@ const heading = (text) => el("h1", { tabindex: "-1" }, text);
 
 // the list
 
-let wanted = { q: "", category: "", source: "" };
+let wanted = { q: "", category: "", source: "", view: "" };
 
 function showList() {
   let last = 0; // the newest question; older answers are dropped
@@ -85,6 +85,10 @@ function showList() {
   search.value = wanted.q;
   const category = el("select", { "aria-label": "Category" });
   const source = el("select", { "aria-label": "Source" });
+  const view = el("select", { "aria-label": "Collection" });
+  options(view, "All apps", [["featured", "Featured in source news"], ["active", "Most releases in 30 days"],
+    ["recent", "Recently updated"], ["favorite", "Favorites"], ["wishlist", "Wishlist"]], wanted.view);
+  view.className = "search";
   const filters = el("div", { class: "filters", hidden: true }, category, source);
 
   async function load(start) {
@@ -122,7 +126,7 @@ function showList() {
       load(0);
     }, 200);
   });
-  for (const [name, node] of [["category", category], ["source", source]]) {
+  for (const [name, node] of [["category", category], ["source", source], ["view", view]]) {
     node.addEventListener("change", () => {
       wanted[name] = node.value;
       load(0);
@@ -138,7 +142,7 @@ function showList() {
       options(source, "All sources", on.map((s) => [s.id, s.name]), wanted.source);
       source.hidden = on.length < 2;
       filters.hidden = category.hidden && source.hidden;
-      search.hidden = !sources.length;
+      view.hidden = search.hidden = !sources.length;
       const old = on.filter((s) => s.error);
       hint.replaceChildren(...[
         sources.length ? null : el("p", {}, "The store shows the apps of sources you add. Get the address of a source from " +
@@ -156,7 +160,7 @@ function showList() {
     },
   };
   show(here, heading("Store"), el("div", { class: "actions top" },
-    button("Sources", async () => showSources(), "plain")), hint, search, filters, news, count, list, end);
+    button("Sources", async () => showSources(), "plain")), hint, search, view, filters, news, count, list, end);
 }
 
 function options(select, all, values, chosen) {
@@ -196,6 +200,16 @@ async function showApp(source, id) {
   const newer = state.now.store.updates.find((u) => u.version === a.version &&
     state.now.apps.list.some((x) => x.id === u.id && x.original === a.id));
   const label = newer ? "Update" : a.installed ? "Install again" : "Install";
+  const pref = a.preferences || {};
+  const set = async (key, value) => {
+    await api("POST", "store/preferences", { source, id, key, value });
+    await state.refresh();
+    await showApp(source, id);
+  };
+  const channel = el("select", { "aria-label": "Update channel" });
+  options(channel, "Automatic", [["stable", "Stable only"], ["beta", "Include betas"], ["nightly", "Include nightlies"]],
+    pref.channel === "auto" ? "" : pref.channel || "");
+  channel.addEventListener("change", () => set("channel", channel.value || "auto").catch(e => notice(e.message)));
   show({ name: "app" }, back(),
     el("div", { class: "app-head" }, appPicture(a), el("div", {}, heading(a.name),
       el("p", { class: "soft" }, a.developer || a.subtitle))),
@@ -206,6 +220,12 @@ async function showApp(source, id) {
       install(a.best)) : null,
     best && a.livecontainer ? button("Open in LiveContainer", () =>
       api("POST", "store/livecontainer", { source, id, version: a.best }), "plain") : null),
+    el("div", { class: "actions" },
+      button(pref.favorite ? "Unfavorite" : "Favorite", () => set("favorite", !pref.favorite), "plain"),
+      button(pref.wishlist ? "Remove from wishlist" : "Add to wishlist", () => set("wishlist", !pref.wishlist), "plain")),
+    el("label", {}, "Update channel", channel),
+    pref.ignore ? button(`Stop ignoring ${pref.ignore}`, () => set("ignore", ""), "plain") :
+      newer ? button(`Ignore ${newer.version}`, () => set("ignore", newer.version), "plain") : null,
     a.screenshots.length ? el("div", { class: "shots", tabindex: "0", role: "group", "aria-label": "Screenshots" },
       a.screenshots.map((s) => picture(s, "shot"))) : null,
     a.description ? el("p", { class: "text" }, a.description) : null,
@@ -221,7 +241,8 @@ async function showApp(source, id) {
       el("ul", { class: "rows" }, a.versions.map((v, i) => el("li", {},
         el("div", { class: "what" }, el("div", { class: "name" }, v.version + (v.build ? ` (${v.build})` : "")),
           el("p", { class: "soft" }, about(v)),
-          v.fits ? null : el("p", { class: "soft" }, v.min_os ? `Needs iOS ${v.min_os}` : "Not for this iOS version")),
+          v.fits ? null : el("p", { class: "soft" }, v.min_os ? `Needs iOS ${v.min_os}` : "Not for this iOS version"),
+          v.notes ? el("details", {}, el("summary", {}, "Release notes"), el("p", { class: "text" }, v.notes)) : null),
         v.fits ? button("Install", install(i), "plain", "Install version " + v.version) : null)))));
 }
 
@@ -236,13 +257,24 @@ function showSources() {
     await api("POST", path, body);
     await state.refresh();
   };
-  const line = (s, first) => el("li", {},
+  const line = (s, index) => el("li", { draggable: "true",
+    dragstart(e) { e.dataTransfer.setData("text/plain", s.id); },
+    dragover(e) { e.preventDefault(); },
+    drop(e) {
+      e.preventDefault();
+      const id = e.dataTransfer.getData("text/plain");
+      const from = state.now.store.sources.findIndex(x => x.id === id);
+      if (from >= 0) post(`sources/${id}/move`, { by: index - from }).catch(error => notice(error.message));
+    } },
+    s.icon ? picture(s.icon, "app-icon") : null,
     el("div", { class: "what" }, el("div", { class: "name" }, s.name), el("p", { class: "soft" }, s.url),
       s.error ? el("p", { class: "bad" }, s.error) : null,
       el("p", { class: "soft" }, s.enabled ? "Copy from " + date(s.checked) : "Switched off")),
     button(s.enabled ? "Switch off" : "Switch on", () => post(`sources/${s.id}/enable`, { on: !s.enabled }), "plain",
       `${s.enabled ? "Switch off" : "Switch on"} ${s.name}`),
-    first ? null : button("Move to the top", () => post(`sources/${s.id}/first`), "plain", `Move ${s.name} to the top`),
+    index ? button("Move to the top", () => post(`sources/${s.id}/first`), "plain", `Move ${s.name} to the top`) : null,
+    index ? button("Up", () => post(`sources/${s.id}/move`, { by: -1 }), "plain", `Move ${s.name} up`) : null,
+    index < state.now.store.sources.length - 1 ? button("Down", () => post(`sources/${s.id}/move`, { by: 1 }), "plain", `Move ${s.name} down`) : null,
     button("Remove", async () => askRemove(s), "danger", "Remove " + s.name));
   const askRemove = (s) => showSheet(`Remove ${s.name}?`,
     el("p", {}, "Apps you installed from it stay, but it gives them no more updates."),
@@ -258,7 +290,9 @@ function showSources() {
       if (key === drawn) return;
       drawn = key;
       list.replaceChildren(...(sources.length ? [
-        el("ul", { class: "rows wide" }, sources.map((s, i) => line(s, !i))),
+        el("ul", { class: "rows wide" }, sources.map(line)),
+        el("div", { class: "actions" }, ...["txt", "json"].map(format =>
+          button("Export " + format.toUpperCase(), () => startTask("sources/export", { format }), "plain"))),
         sources.length > 1 ? el("p", { class: "soft" }, "If several sources have the same app, the upper one comes first.") : null,
         el("div", { class: "actions" }, busy ? el("p", { class: "soft" }, "Asking the sources for news.") :
           button("Ask for news now", () => post("sources/refresh", { now: true }), "plain")),
@@ -270,6 +304,11 @@ function showSources() {
   el("div", { class: "actions top" }, button("Add", async () => {
     await startTask("sources", { text: text.value });
     text.value = "";
+  }), fileButton("Import TXT or JSON", async (file) => {
+    if (file.size > 1 << 20) throw new Error("Choose a list smaller than 1 MB.");
+    text.value = await file.text();
+    text.focus();
+    notice("Review the addresses, then tap Add.");
   })), list);
 }
 
@@ -280,5 +319,6 @@ export function updateStore(now) {
 
 // Looks for news if the last look was a while ago.
 export function openStore() {
+  if (state.now?.apps.preferences?.safe === "1") return;
   if (state.now?.store.sources.length) api("POST", "sources/refresh", {}).catch(() => {});
 }

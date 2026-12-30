@@ -53,6 +53,65 @@ def choose(page, name, path):
     chooser.value.set_files(path)
 
 
+def test_shortcut_and_navigation_preferences(rig, page):  # noqa: F811
+    click(page, "Settings")
+    click(page, "Preferences")
+    page.get_by_label("Navigation language").select_option("de")
+    page.get_by_label("Refresh when fewer days remain").select_option("5")
+    click(page, "Save preferences")
+    click(page, "Close")
+    click(page, "Set up shortcut")
+    expect(page.get_by_text("icestore refresh --if-under 5", exact=True)).to_be_visible()
+    page.get_by_label("Refresh with less than").select_option("7")
+    expect(page.get_by_text("icestore refresh --if-under 7", exact=True)).to_be_visible()
+    click(page, "Close")
+    click(page, "Meine Apps")
+    expect(page.get_by_role("heading", name="Meine Apps")).to_be_visible()
+
+
+def test_p12_export_page(rig, page, tmp_path):  # noqa: F811
+    from icestore.apple.identity import export_p12
+    import shutil
+    out = tmp_path / "export.ipa"
+    rig.host.save = lambda name, path: shutil.copyfile(path, out).name
+    p12 = tmp_path / "sample.p12"
+    profile = tmp_path / "example.mobileprovision"
+    p12.write_bytes(export_p12(build.make_identity(), "temporary"))
+    profile.write_bytes(build.make_profile())
+    choose(page, "Install from a file", rig.ipa())
+    click(page, "Sign with P12")
+    page.locator('input[name="p12"]').set_input_files(p12)
+    page.locator('input[name="profiles"]').set_input_files(profile)
+    page.get_by_label("Certificate password").fill("temporary")
+    click(page, "Export signed IPA")
+    expect(page.get_by_text("Signed IPA saved", exact=False)).to_be_visible(timeout=15000)
+    assert out.exists() and not rig.app.library._credentials and not rig.device.apps
+
+
+def test_install_defaults_and_override(rig, page):  # noqa: F811
+    click(page, "Settings")
+    click(page, "Edit defaults")
+    memory = page.get_by_label("Request more memory")
+    extensions = page.get_by_label(re.compile("^Extensions"))
+    memory.check()
+    extensions.select_option("drop")
+    page.get_by_label("Show the app's documents in Files").check()
+    click(page, "Save defaults")
+    click(page, "Close")
+    click(page, "My Apps")
+    choose(page, "Install from a file", rig.ipa())
+    expect(memory).to_be_checked()
+    expect(extensions).to_have_value("drop")
+    expect(page.get_by_label("Show the app's documents in Files")).to_be_checked()
+    extensions.select_option("keep")
+    click(page, "Install")
+    expect(page.get_by_text(re.compile("Higher memory limit granted"))).to_be_visible(timeout=30000)
+    app = rig.open()
+    assert app.settings["install_defaults"]["extensions"] == "drop"
+    saved = app.library.registry.get(NEW)
+    assert saved.options["extensions"] == "keep" and saved.needs[0]["increased_memory"]
+
+
 def test_install_with_options_then_refresh_and_delete(rig, page, tmp_path):  # noqa: F811
     expect(page.get_by_text("No apps yet")).to_be_visible()
     choose(page, "Install from a file", rig.ipa())

@@ -15,7 +15,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --back: oklch(0.185 0.022 235);
     --surface: oklch(0.24 0.026 235);
     --line: oklch(0.34 0.028 235);
@@ -30,6 +30,18 @@
   }
 }
 
+:root[data-theme="light"] { color-scheme: light; }
+:root:is([data-theme="dark"], [data-theme="oled"]) {
+  color-scheme: dark;
+  --back: #101923; --surface: #192632; --line: #35485a; --ink: #edf5ff;
+  --soft: #abc2d4; --tint: #233949; --danger: #ff9a97; --good: #91e8b6;
+  --accent: #88d9ff; --accent-press: #b6eaff; --on-accent: #092334;
+}
+:root[data-theme="oled"] { --back: #000; --surface: #0c0c0e; --line: #29292d; }
+:root[data-accent="mint"] { --accent: light-dark(#006a52, #76efca); }
+:root[data-accent="violet"] { --accent: light-dark(#6732c7, #c8afff); }
+:root[data-accent="rose"] { --accent: light-dark(#ac2356, #ffa0c5); }
+.rows code { font-size: .85rem; overflow-wrap: anywhere; }
 *, ::before, ::after { box-sizing: border-box; }
 
 /* On iOS this follows the text size set in Settings; everything else is in rem. */

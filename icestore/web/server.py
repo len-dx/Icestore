@@ -203,7 +203,14 @@ class _Handler(BaseHTTPRequestHandler):
         route, params = found
         request = Request(params, query)
         try:
-            if route.upload:
+            if route.memory_limit:
+                if self._left > route.memory_limit:
+                    raise _Refused(413)
+                request.data = self.rfile.read(self._left)
+                if len(request.data) != self._left:
+                    raise ConnectionResetError
+                self._left = 0
+            elif route.upload:
                 request.body_file = owner.store.path(UPLOADS, secrets.token_hex(8))
                 self._receive(request.body_file)
             elif self._left:

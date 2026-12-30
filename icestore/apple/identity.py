@@ -102,6 +102,20 @@ def import_p12(data: bytes, password: str, portal: Portal, team: Team, store: St
     return _identity(key, listed, team.id)
 
 
+def standalone(data: bytes, password: str) -> SigningIdentity:
+    """A user-supplied identity for this operation only."""
+    try:
+        key, cert = p12.read(data, password)
+        info = der.cert_info(cert)
+    except (p12.P12Error, der.DerError, ValueError) as e:
+        raise UserError("Could not read the signing certificate. Check the file and password.") from e
+    if not info.org_unit or key.spki() != info.spki:
+        raise UserError("The signing key or team does not match the certificate.")
+    if not info.not_before <= datetime.now(timezone.utc) < info.not_after:
+        raise UserError("The signing certificate is not currently valid.")
+    return _identity(key, Cert(format(info.serial, "X"), info.common_name, "", "", info.not_after, cert), info.org_unit)
+
+
 def _ours(certs: list[Cert], key: crypto.RsaKey) -> Cert | None:
     spki, now = key.spki(), datetime.now(timezone.utc)
     for c in certs:

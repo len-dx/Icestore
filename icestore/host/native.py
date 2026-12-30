@@ -48,6 +48,9 @@ class NativeHost:
         except OSError:
             return b""
 
+    def lock_interface(self, enabled: bool):
+        self._did("lock", enabled=enabled)
+
     def show_page(self, url: str) -> bool:
         return self._did("show", url=url)
 
@@ -57,7 +60,7 @@ class NativeHost:
     def copy(self, text: str) -> bool:
         return self._did("copy", text=text[-100_000:])
 
-    def save(self, name: str, data: bytes) -> str:
+    def save(self, name: str, data: bytes | Path) -> str:
         Store(self._documents).write(name, data)
         return "%s in the Files app, under On My iPhone, Icestore" % name
 
@@ -154,12 +157,23 @@ def run():
     url = server.start()
     app.address = server.address
     background = None
+    previous = None
     try:
         if not host.show_page(url):
             raise RuntimeError("Cannot show Icestore")
         while not app.stopping.wait(0.35):
             event = host._ask("next")
             try:
+                records = app.library.registry.all()
+                active = next((t for t in app.tasks.active() if t.kind == "refresh"), None)
+                count = sum(1 for a in records if active and (active.args.get("ids") is None or
+                            a.identifier in active.args["ids"]))
+                status = min((a.expires for a in records), default=0), count
+                if status != previous:
+                    host._did("status", expiry=status[0], count=count)
+                    previous = status
+                if "due" in event:
+                    app.library.refresh(app.library.due())
                 if "file" in event or "url" in event:
                     incoming(app, event)
                 if "expire" in event and background and event["expire"] == background[0]:

@@ -28,7 +28,7 @@ class DesktopHost:
     def copy(self, text: str) -> bool:
         return False  # the browser can do it itself
 
-    def save(self, name: str, data: bytes) -> str:
+    def save(self, name: str, data: bytes | Path) -> str:
         store = Store(self.data_dir / "saved")
         store.write(name, data)
         return str(store.path(name))

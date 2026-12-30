@@ -114,13 +114,17 @@ def test_cancel_stops_at_next_step(tasks):
 
 
 def test_interrupted_task_listed_after_restart(tasks, store):
+    saved = threading.Event()
+
     def work(t):
         t.keep["n"] = 1
         t.step("send", "Sending")
+        saved.set()
         hold.wait(5)
     hold = threading.Event()
     t = tasks.start("install", {"app": 1}, work)
-    until(lambda: t.stage == "send" and on_disk(store) and on_disk(store)[0]["stage"] == "send")
+    assert saved.wait(5), t.error
+    assert on_disk(store)[0]["stage"] == "send"
     again = Tasks(store)
     assert again.interrupted() == [{"id": t.id, "kind": "install", "args": {"app": 1}, "stage": "send",
                                     "keep": {"n": 1}}]
@@ -140,7 +144,7 @@ def test_unknown_exception_hides_details(tasks):
     def work(t):
         raise RuntimeError("internal detail 42")
     t = finished(tasks.start("x", {}, work))
-    assert t.state == "failed" and "42" not in json.dumps(t.public()) and t.error["action"] == "log"
+    assert t.state == "failed" and "internal detail 42" not in json.dumps(t.public()) and t.error["action"] == "log"
     assert any("internal detail 42" in line for line in log.tail())
 
 

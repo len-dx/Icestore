@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from icestore.apple import appids, identity
-from icestore.apple.portal import Portal, Team
-from icestore.core import log
+from icestore.apple.portal import AppId, Portal, Team
+from icestore.core import der, log
 from icestore.core.tasks import Button, Cancelled, DeviceError, Question, Task, UserError
 from icestore.core.types import BundleNeed, SigningIdentity
 from icestore.device import apps
@@ -77,6 +77,93 @@ class Developer:
         return team, identity.ensure(self.portal, team, self._app.store, self._task.ask)
 
 
+def _save_ipa(app: "App", task: Task) -> dict:
+    file = signed_file(app, task.keep)
+    if not file:
+        raise UserError("The signed IPA could not be verified.")
+    task.step("export", "Saving signed IPA")
+    place = app.host.save("Icestore-%s.ipa" % task.id, file)
+    return {"text": "Signed IPA saved as %s. Keep it private." % place}
+
+
+def manual(app: "App", task: Task) -> dict:
+    """Use a matching, unexpired supplied profile for each retained bundle."""
+    forget(app, task.keep)
+    data, password, files = app.library.credentials(task)
+    who = identity.standalone(data, password)
+    del data, password
+    try:
+        profiles = [(read_profile(raw), raw) for raw in files]
+    except (ValueError, TypeError) as e:
+        raise UserError("Could not read a provisioning profile.") from e
+    if not task.args["export"] and not app.device.record:
+        raise UserError("Pair this device before installing.", "setup")
+    if not task.args["export"] and not app.device.udid:
+        with Connection(app, task) as connection:
+            connection.for_device()
+        if not app.device.udid:
+            raise UserError("Check pairing before installing with a profile.")
+    args = task.args
+    path = app.library.shelf.path(args["ipa"])
+    if not path:
+        raise UserError("Choose the app file again.")
+    enough_space(app, path)
+    args["options"].pop(partners.SHARE, None)
+    options = choices.build(args["options"], app.library.shelf)
+    try:
+        with Ipa(path) as ipa:
+            needs = signer.needs(ipa, options)
+            targets = appids.targets(needs, who.team_id, options.identifier or ipa.main.identifier)
+            provisions = {}
+            for need in needs:
+                target = targets[need.original]
+                matches = []
+                for p, raw in profiles:
+                    full = who.team_id + "." + target
+                    if p.team != who.team_id or who.cert_der not in p.certificates or not p.created <= time.time() < p.expires:
+                        continue
+                    if not args["export"] and p.devices and app.device.udid and app.device.udid not in p.devices:
+                        continue
+                    if p.app_id == full or (p.app_id.endswith("*") and full.startswith(p.app_id[:-1])):
+                        matches.append((p, raw))
+                if not matches:
+                    raise UserError("No matching valid profile for %s. Check the certificate, bundle ID and device." % target)
+                p, raw = max(matches, key=lambda pair: (not pair[0].app_id.endswith("*"),
+                                                        len(pair[0].app_id.rstrip("*")), pair[0].expires))
+                provisions[need.original] = appids.Provision(target, AppId(p.uuid, target, p.name), raw,
+                    p.entitlements.get(signer.APP_GROUPS, []))
+            given = Given(Team(who.team_id, "", False), who, provisions)
+            record = Installed("", ipa.main.identifier, "", "", "", "", who.team_id, who.serial, 0,
+                               [asdict(n) for n in needs], options=args["options"], ipa=args["ipa"],
+                               source=args.get("source", ""), released=(args.get("promised") or {}).get("date") or 0,
+                               kind=partner.kind if (partner := partners.find(ipa)) else "",
+                               more={"manual_signing": True,
+                               "certificate_expiry": der.cert_info(who.cert_der).not_after.timestamp()})
+            make(app, task, ipa, options, given, record, task.keep)
+        if args["export"]:
+            saved = _save_ipa(app, task)
+            saved["text"] += "\nCertificate expires %s. Earliest profile expires %s." % (
+                day(record.more["certificate_expiry"]), day(min(p["expires"] for p in record.profiles.values())))
+            return saved
+        with Connection(app, task) as connection:
+            deliver(app, task, connection, record, task.keep)
+        return {"text": "%s installed. Sign again manually before %s." % (record.name, day(record.expires))}
+    finally:
+        forget(app, task.keep)
+
+
+def export(app: "App", task: Task) -> dict:
+    """Provision normally, but never embed partner credentials or send the IPA to the device."""
+    task.args["options"].pop(partners.SHARE, None)
+    with Connection(app, task) as connection:
+        try:
+            forget(app, task.keep)
+            _sign(app, task, connection)
+            return _save_ipa(app, task)
+        finally:
+            forget(app, task.keep)
+
+
 def run(app: "App", task: Task) -> dict:
     """`task.args`: ipa, options, account, source."""
     if not app.device.record:
@@ -102,6 +189,14 @@ def run(app: "App", task: Task) -> dict:
         finally:  # only iOS stopping Icestore leaves it for the next run
             forget(app, task.keep)
     text = "%s is installed and works until %s." % (done.name, day(done.expires))
+    if done.options.get("increased_memory"):
+        entitlements = dict(done.profiles.get(done.identifier, {}).get("entitlements", {}))
+        for key in done.options.get("omit", []):
+            entitlements.pop(key, None)
+        text += "\nHigher memory limit granted." if entitlements.get(signer.MEMORY) is True else \
+            "\nApple did not grant a higher memory limit. The app uses the standard limit."
+        if entitlements.get(signer.EXTENDED_ADDRESSING) is True:
+            text += " Extended virtual addressing enabled."
     if not any(a.team_id == done.team_id and a.identifier != done.identifier for a in app.library.registry.all()):
         text += "\n" + TRUST
     return {"text": text, "installed": done.identifier}
@@ -141,7 +236,7 @@ def _sign(app: "App", task: Task, connection: Connection) -> None:
     options = choices.build(args["options"], shelf)
     with Ipa(path) as ipa:
         needs, partner = partners.needs(ipa, options), partners.find(ipa)
-        if partner and partner.signs and partners.SHARE not in args["options"] and app.page:
+        if partner and partner.signs and partners.SHARE not in args["options"] and app.page and not args.get("export"):
             args["options"][partners.SHARE] = partners.ask_to_share(task, partner)
         connection.for_apple()
         task.step("apple", "Asking Apple for permission")
@@ -171,8 +266,12 @@ def make(app: "App", task: Task, ipa: Ipa, options: signer.Options, given: Given
     groups = given.provisions[ipa.main.identifier].groups
     done = signer.sign(ipa, options, given.identity, {k: (p.identifier, p.profile) for k, p in given.provisions.items()},
                        {"ALTAppGroups": groups} if groups else {}, out, task.progress,
+                        {} if task.args.get("export") or record.more.get("manual_signing") else
                        partners.additions(partners.find(ipa), record.options, given.identity, app.device.udid))
     record.identifier, record.name, record.version, record.build = done.identifier, done.name, done.version, done.build
+    record.more["permissions"] = sorted(k for k in ipa.main.info if k.startswith("NS") and k.endswith("UsageDescription"))
+    record.more["source_version"] = ipa.main.version
+    record.more["source_build"] = ipa.main.build
     provided(record, given)
     with open(out, "rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
@@ -188,6 +287,8 @@ def provided(record: Installed, given: Given) -> None:
         record.profiles[p.app_id.identifier] = {"uuid": profile.uuid, "expires": profile.expires,
                                                 "entitlements": plain(profile.entitlements)}
     record.expires = min(p["expires"] for p in record.profiles.values())
+    if record.more.get("manual_signing"):
+        record.expires = min(record.expires, record.more["certificate_expiry"])
 
 
 def plain(value):
@@ -219,6 +320,9 @@ def deliver(app: "App", task: Task, connection: Connection, record: Installed, k
     record.signer, record.installed_at = now.signer if now else "", time.time()
     old = registry.get(record.identifier)
     record.more = {**(old.more if old else {}), **record.more}
+    if record.account_id:
+        record.more.pop("manual_signing", None)
+        record.more.pop("certificate_expiry", None)
     registry.put(record)
     forget(app, keep)
     app.library.tidy()

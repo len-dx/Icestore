@@ -36,6 +36,7 @@ class SourceState:
     checked: float = 0   # when the copy was made or confirmed
     error: str = ""      # why the last attempt failed
     tag: str = ""        # what the server calls this copy
+    icon: str = ""
 
 
 @dataclass
@@ -108,7 +109,7 @@ class Catalog:
             if self._get(ident) or len(self._sources) >= MAX_SOURCES:
                 return
             self._store.write(_copy(ident), data)
-            self._sources.append(SourceState(ident, source.url, source.name, True, time.time(), "", tag))
+            self._sources.append(SourceState(ident, source.url, source.name, True, time.time(), "", tag, source.icon))
             self._read[ident] = source
             self._save()
 
@@ -205,6 +206,7 @@ class Catalog:
                     self._store.write(_copy(state.id), r.body)
                     self._read[state.id] = source
                     state.name, state.tag = source.name, r.headers.get("ETag") or ""
+                    state.icon = source.icon
                 state.checked, state.error = time.time(), ""
         except (BadSource, NetError, StorageFull) as e:
             log.line("source: %s: %s" % (state.url, e))
@@ -310,7 +312,7 @@ def _load(d) -> SourceState | None:
         s = SourceState(**{f.name: d[f.name] for f in fields(SourceState) if f.name in d})
         url = https(s.url)
         return SourceState(source_id(url), url, str(s.name), s.enabled is not False, float(s.checked), str(s.error),
-                           str(s.tag)) if url else None
+                           str(s.tag), https(s.icon) or "") if url else None
     except (TypeError, ValueError, KeyError):
         return None
 

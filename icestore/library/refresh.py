@@ -88,6 +88,10 @@ def run(app: "App", task: Task, identifiers: list[str] | None,
     ready: list[_Ready] = []
     if not wanted:
         raise UserError("There is no app to refresh yet.")
+    result.skipped.extend((a.name, "sign again with your P12 and profiles") for a in wanted if a.more.get("manual_signing"))
+    wanted = [a for a in wanted if not a.more.get("manual_signing")]
+    if not wanted:
+        return result
     if not app.device.record:
         raise UserError("Pair Icestore with this device first.", "setup")
     try:
@@ -136,6 +140,16 @@ def _renew(app: "App", task: Task, developer: Developer, old: Installed,
         a.ipa = newer(a)
         path, options = shelf.path(a.ipa), choices.build(a.options, shelf)
         with Ipa(path) as ipa:
+            previous = old.more.get("permissions")
+            if isinstance(previous, list):
+                added = sorted(k for k in ipa.main.info if k.startswith("NS") and k.endswith("UsageDescription")
+                               and k not in previous)
+                if added:
+                    answer = task.ask(Question("New permissions for %s" % old.name,
+                        "\n".join(f"{key[2:-16]}: {str(ipa.main.info[key])[:250]}" for key in added),
+                        buttons=[Button("skip", "Skip update"), Button("ok", "Update", "plain")]))
+                    if answer["button"] != "ok":
+                        raise UserError("new permissions were not accepted")
             a.needs, a.original = [asdict(n) for n in partners.needs(ipa, options)], ipa.main.identifier
             a.kind = p.kind if (p := partners.find(ipa)) else ""
         if not a.options.get("icon"):

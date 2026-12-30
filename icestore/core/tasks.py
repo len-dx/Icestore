@@ -43,7 +43,7 @@ class Field:
     name: str
     label: str
     # "icon" gives JSON {width: file}, "files" names separated by commas; both name files on the shelf
-    kind: Literal["text", "email", "password", "code", "choice", "check", "icon", "files"] = "text"
+    kind: Literal["text", "email", "password", "code", "choice", "check", "icon", "files", "credentials"] = "text"
     value: str = ""
     options: list[tuple[str, str]] = field(default_factory=list)  # (value, label) of a choice
     more: bool = False  # shown only under "More options"

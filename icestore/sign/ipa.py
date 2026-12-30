@@ -68,6 +68,8 @@ class Summary:
     encrypted: bool
     size: int
     icon: bytes | None = field(default=None, repr=False)
+    extension_ids: list[str] = field(default_factory=list)
+    capabilities: list[str] = field(default_factory=list)
 
 
 class Ipa:
@@ -228,11 +230,13 @@ def peek(path: Path) -> Summary:
                 encrypted = macho.Thin(macho.read_head(f, found.size), found.size).encrypted
         except (*BROKEN, macho.BadMachO) as e:
             raise damaged(app.program) from e
+        signature = ipa.signature(app)
         return Summary(app.name, app.identifier, app.version, app.build, str(app.info.get("MinimumOSVersion") or ""),
                        [b.name for b in inner], any(n.startswith(app.folder + "/Watch/") for n in ipa.entries),
                        {k[2:-16]: v for k, v in app.info.items()
                         if k.startswith("NS") and k.endswith("UsageDescription") and isinstance(v, str)},
-                       encrypted, sum(e.size for e in ipa.entries.values()), _icon(ipa))
+                       encrypted, sum(e.size for e in ipa.entries.values()), _icon(ipa),
+                       [b.identifier for b in inner], sorted(signature.entitlements) if signature else [])
 
 
 def _icon(ipa: Ipa) -> bytes | None:
