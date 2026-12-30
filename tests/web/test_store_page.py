@@ -59,6 +59,30 @@ def test_add_find_install_and_update(rig, web, page):  # noqa: F811
     assert rig.app.library.registry.get(NEW).version == "2.0"
 
 
+def test_store_action_layout(rig, web, page):  # noqa: F811
+    web.source(app(name="Drawing"))
+    click(page, "Store")
+    click(page, "View Drawing")
+
+    def check(favorite, wishlist):
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 720})
+            install, left, right = [page.get_by_role("button", name=name, exact=True).bounding_box()
+                                    for name in ("Install", favorite, wishlist)]
+            assert install["x"] == left["x"] and install["y"] + install["height"] < left["y"]
+            assert left["y"] == right["y"] and left["height"] == right["height"] >= 44
+            assert abs(left["width"] - right["width"]) < 1
+            assert abs(install["x"] + install["width"] - right["x"] - right["width"]) < 1
+            assert page.evaluate("document.documentElement.scrollWidth") <= width
+
+    check("Favorite", "Add to wishlist")
+    click(page, "Favorite")
+    expect(page.get_by_role("button", name="Favorited")).to_have_attribute("aria-pressed", "true")
+    click(page, "Add to wishlist")
+    expect(page.get_by_role("button", name="On wishlist")).to_have_attribute("aria-pressed", "true")
+    check("Favorited", "On wishlist")
+
+
 def test_many_apps(rig, web, page):  # noqa: F811
     web.source(*(app("com.x%d" % i, "App %05d" % i) for i in range(20000)))
     click(page, "Store")

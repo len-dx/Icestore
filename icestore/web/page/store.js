@@ -206,6 +206,12 @@ async function showApp(source, id) {
     await state.refresh();
     await showApp(source, id);
   };
+  const toggle = (key, off, on) => {
+    const active = !!pref[key];
+    const node = button(active ? on : off, () => set(key, !active), "plain");
+    node.setAttribute("aria-pressed", String(active));
+    return node;
+  };
   const channel = el("select", { "aria-label": "Update channel" });
   options(channel, "Automatic", [["stable", "Stable only"], ["beta", "Include betas"], ["nightly", "Include nightlies"]],
     pref.channel === "auto" ? "" : pref.channel || "");
@@ -216,13 +222,12 @@ async function showApp(source, id) {
     a.installed ? el("p", {}, `Version ${a.installed} is installed.`) : null,
     best ? el("p", {}, [`Version ${best.version}`, about(best)].filter(Boolean).join(", ")) :
       el("p", { class: "bad" }, "No version of this app works with this device's iOS."),
-    el("div", { class: "actions top" }, best ? button(label, newer ? () => startTask("update", { ids: [newer.id] }) :
-      install(a.best)) : null,
-    best && a.livecontainer ? button("Open in LiveContainer", () =>
-      api("POST", "store/livecontainer", { source, id, version: a.best }), "plain") : null),
-    el("div", { class: "actions" },
-      button(pref.favorite ? "Unfavorite" : "Favorite", () => set("favorite", !pref.favorite), "plain"),
-      button(pref.wishlist ? "Remove from wishlist" : "Add to wishlist", () => set("wishlist", !pref.wishlist), "plain")),
+    el("div", { class: "store-actions" },
+      best ? button(label, newer ? () => startTask("update", { ids: [newer.id] }) : install(a.best)) : null,
+      best && a.livecontainer ? button("Open in LiveContainer", () =>
+        api("POST", "store/livecontainer", { source, id, version: a.best }), "plain") : null,
+      toggle("favorite", "Favorite", "Favorited"),
+      toggle("wishlist", "Add to wishlist", "On wishlist")),
     el("label", {}, "Update channel", channel),
     pref.ignore ? button(`Stop ignoring ${pref.ignore}`, () => set("ignore", ""), "plain") :
       newer ? button(`Ignore ${newer.version}`, () => set("ignore", newer.version), "plain") : null,
