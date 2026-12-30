@@ -64,11 +64,15 @@ export function fileButton(label, work, style = "plain") {
   const input = el("input", { type: "file", hidden: true, "aria-label": label });
   const node = button(label, () => new Promise((done, failed) => {
     input.value = "";
-    input.onchange = () => work(input.files[0]).then(done, failed);
+    input.onchange = () => input.files.length ? work(input.files[0]).then(done, failed) : done();
     input.oncancel = () => done();
     input.click();
   }), style);
   return el("span", {}, node, input);
+}
+
+export function stack(...actions) {
+  return el("div", { class: "action-stack" }, ...actions);
 }
 
 // One line of a list: a name, an explanation, and what can be done.

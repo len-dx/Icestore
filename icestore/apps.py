@@ -254,23 +254,17 @@ class LibraryPart:
         certs = portal.certificates(team.id)
         groups = portal.groups(team.id)
         managed = [a for a in self.registry.all() if a.team_id == team.id]
-        lines = [team.name, f"{len(managed)} apps managed here" +
-                 (" · Free accounts normally allow 3 active apps. Other installers may use slots." if team.free else ""),
-                 f"{len(devices)} registered devices · This device " +
-                 ("registered" if self.app.device.udid in devices else "not confirmed"),
-                 f"\nApp IDs: {len(ids)}" + (f" · {max(0, FREE_LIMIT - len(ids))} left" if team.free else "")]
-        def expiry(item):
-            return " · " + item.expires.date().isoformat() if item.expires else ""
-        lines.extend(a.identifier + expiry(a) for a in ids)
-        lines.extend(["\nCertificates", *(c.name + " · …" + c.serial[-6:] + expiry(c) for c in certs),
-                      "\nApp groups", *sorted(groups), "\nManaged profiles"])
-        lines.extend(f"{a.name} · {len(a.profiles)} · {install.day(a.expires)} · " +
-                     ("Manual renewal" if a.more.get("manual_signing") else
-                      "IPA available" if self.shelf.path(a.ipa) else "Profile refresh only") for a in managed)
         available = sorted(a.identifier for a in ids if options.IDENTIFIER.fullmatch(a.identifier))
         self.app.set("known_ids", {**self.app.settings.get("known_ids", {}), team.id: available})
-        lines.append("\nChoose a registered identifier under More options when installing with this team.")
-        return {"text": "\n".join(lines)}
+        return {"team": team.name, "limit": FREE_LIMIT if team.free else None,
+                "devices": len(devices), "registered": self.app.device.udid in devices,
+                "ids": [{"id": a.identifier, "expires": a.expires.timestamp() if a.expires else None} for a in ids],
+                "certificates": [{"name": c.name, "suffix": c.serial[-6:],
+                                  "expires": c.expires.timestamp() if c.expires else None} for c in certs],
+                "groups": sorted(groups),
+                "apps": [{"name": a.name, "profiles": len(a.profiles), "expires": a.expires,
+                          "renewal": "Manual renewal" if a.more.get("manual_signing") else
+                          "IPA available" if self.shelf.path(a.ipa) else "Profile refresh only"} for a in managed]}
 
     def _defaults(self, task: Task) -> dict:
         chosen = options.ask_defaults(task, options.defaults(self.app.settings))

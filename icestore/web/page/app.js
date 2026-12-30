@@ -5,7 +5,7 @@ import { api, state } from "./state.js";
 import { deviceRows } from "./setup.js";
 import { openStore, storeRoot, updateStore } from "./store.js";
 import { closeSheet, showLog, showSheet, startTask } from "./tasks.js";
-import { button, el, fileButton, icon, row, size } from "./ui.js";
+import { button, el, fileButton, icon, row, size, stack } from "./ui.js";
 
 const TABS = { store: "Store", apps: "My Apps", settings: "Settings" };
 const NAV = { es: ["Tienda", "Mis apps", "Ajustes"], de: ["Store", "Meine Apps", "Einstellungen"],
@@ -53,7 +53,9 @@ function draw(now) {
   const key = tab + JSON.stringify(rest);
   if (key === drawn) return;
   drawn = key;
+  const pairingOpen = tab === "settings" && view.querySelector(".pair-panel")?.open;
   view.replaceChildren(el("h1", {}, names[Object.keys(TABS).indexOf(tab)]), ...views[tab](now).filter(Boolean));
+  if (pairingOpen) view.querySelector(".pair-panel").open = true;
   const pref = now.apps.preferences;
   if (tab === "apps" && pref?.safe !== "1" && pref?.modules) {
     view.append(el("div", { class: "actions" },
@@ -93,9 +95,9 @@ registerView("settings", (now) => [
   el("ul", { class: "rows" }, now.accounts.map(accountRow),
     row(now.accounts.length ? "Another Apple ID" : "Not signed in", now.accounts.length ? null :
       "Apple needs an Apple ID to sign apps. A free one is enough.", button("Sign in", () => startTask("signin"))),
-    now.accounts.length ? row("Certificate", "Share it with another sideloading tool, so that neither replaces the other's.",
-      button("Export", () => startTask("certificates/export"), "plain"),
-      fileButton("Import", (file) => startTask("certificates/import", file))) : null),
+    now.accounts.length ? row("Certificate", "Use the same signing certificate across sideloading tools.",
+      stack(button("Export", () => startTask("certificates/export"), "plain"),
+        fileButton("Import", (file) => startTask("certificates/import", file)))) : null),
   el("h2", {}, "This device"),
   deviceRows(now),
   el("h2", {}, "Management"),
@@ -129,22 +131,20 @@ registerView("settings", (now) => [
     row("Source", now.anisette.server || "This device", button("Change", () => startTask("anisette/source"), "plain")),
     row("Test Anisette", now.anisette.registered ? "This device is registered with Apple." :
       "Registers this device with Apple. No Apple ID is used.",
-    button("Test", () => startTask("anisette/test")),
-    button("Reset", () => startTask("anisette/reset"), "danger"))),
+      stack(button("Test", () => startTask("anisette/test")),
+        button("Reset", () => startTask("anisette/reset"), "danger")))),
   el("h2", {}, "Storage"),
   el("ul", { class: "rows" }, row("App files", size(now.apps.storage) + ". Icestore keeps them to sign apps again.",
     button("Inspect", storage, "plain"), button("Clean up", () => startTask("storage/clean"), "plain"))),
   el("h2", {}, "Move"),
-  el("ul", { class: "rows" }, row("Icestore's data", "Takes certificates, pairing and lists to another copy of Icestore, in a file with a password.",
-    button("Save", () => startTask("transfer/export"), "plain"),
-    fileButton("Open", (file) => startTask("transfer/import", file)))),
+  el("ul", { class: "rows" }, row("Icestore's data", "Move certificates, pairing and lists using a password-protected file.",
+    stack(button("Save", () => startTask("transfer/export"), "plain"),
+      fileButton("Open", (file) => startTask("transfer/import", file))))),
   el("h2", {}, "Help"),
   el("ul", { class: "rows" },
     row("Log", "Passwords, codes and addresses are left out.", button("Show", showLog, "plain")),
     row("Network & diagnostics", "Check VPN status and export a limited diagnostic log.",
       button("Check", () => startTask("diagnostics"), "plain")),
-    row("Report an issue", "Review any attachments for personal information first.",
-      el("a", { href: "https://github.com/len-dx/Icestore/issues/new", target: "_blank", rel: "noopener noreferrer" }, "GitHub")),
     row("Version", null, el("span", { class: "soft numbers" }, now.version),
       now.can_update ? button("Check for updates", () => startTask("self-update"), "plain") : null)),
 ]);

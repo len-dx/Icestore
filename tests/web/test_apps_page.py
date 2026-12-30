@@ -53,6 +53,39 @@ def choose(page, name, path):
     chooser.value.set_files(path)
 
 
+@pytest.mark.parametrize("width", [320, 390])
+def test_settings_stacks_and_dashboard(rig, page, width):  # noqa: F811
+    rig.install().done()
+    page.set_viewport_size({"width": width, "height": 640})
+    click(page, "Settings")
+    expect(page.get_by_text("GitHub", exact=True)).to_have_count(0)
+    expect(page.get_by_role("button", name="Pair again")).to_be_hidden()
+    page.get_by_text("Pairing", exact=True).click()
+    expect(page.get_by_role("button", name="Pair again")).to_be_visible()
+    for label in ("Certificate", "Pairing", "Test Anisette", "Icestore's data"):
+        item = page.get_by_text(label, exact=True).locator("xpath=ancestor::li[1]")
+        boxes = [b.bounding_box() for b in item.get_by_role("button").all()]
+        assert len(boxes) >= 2
+        for a, b in zip(boxes, boxes[1:]):
+            assert a["y"] + a["height"] <= b["y"]
+            assert a["x"] == b["x"] and a["width"] == b["width"]
+    assert page.evaluate("document.documentElement.scrollWidth") <= width
+    for label in ("Import", "Import pairing file", "Open"):
+        with page.expect_file_chooser() as picker:
+            click(page, label)
+        picker.value.set_files([])
+    click(page, "Dashboard")
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading", name="Developer account")).to_be_visible()
+    dialog.get_by_text("App IDs", exact=True).click()
+    expect(dialog.get_by_text(NEW, exact=True)).to_be_visible()
+    assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth")
+    for label in ("Certificates", "App groups"):
+        dialog.get_by_text(label, exact=True).click()
+        assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth")
+    click(page, "Close")
+
+
 def test_shortcut_and_navigation_preferences(rig, page):  # noqa: F811
     click(page, "Settings")
     click(page, "Preferences")

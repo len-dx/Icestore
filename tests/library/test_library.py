@@ -207,7 +207,12 @@ def test_preferences_dashboard_and_history(rig):
     rig.start("preferences").answer("Appearance", theme="oled", accent="mint", days="5", checks="day").done()
     assert rig.open().library.preferences()["theme"] == "oled"
     rig.install().done()
-    assert NEW in rig.start("developer").done()
+    rig.start("developer")
+    assert rig.task.wait(5) and rig.task.state == "done"
+    dashboard = rig.task.result
+    assert NEW in [item["id"] for item in dashboard["ids"]]
+    assert dashboard["apps"][0]["renewal"] == "IPA available"
+    assert dashboard["devices"] >= 1 and dashboard["registered"]
     assert any(NEW in ids for ids in rig.app.settings["known_ids"].values())
     assert rig.app.library.due() == []
     rig.start("refresh").done()
