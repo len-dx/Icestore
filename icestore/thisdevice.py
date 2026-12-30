@@ -39,6 +39,7 @@ class DevicePart:
     def __init__(self, app: "App"):
         self.app = app
         self.pairing: Pairing | None = None
+        self.pairing_result = None
         saved = app.store.read_json(ABOUT, {})
         self.about: dict = saved if isinstance(saved, dict) else {}
         self.record = self._load()
@@ -70,6 +71,7 @@ class DevicePart:
         ios, p = self.app.ios, self.pairing
         return {"paired": bool(self.record), "name": self.about.get("name", ""), "ios": self.about.get("ios", ""),
                 "vpn": bool(self.about.get("vpn")), "can_pair": ios is None or ios >= (FIRST_IOS,),
+                "pairing_result": self.pairing_result,
                 "pairing": {"state": p.state, "code": p.code if p.state == "code" else ""} if p else None}
 
     def setup_state(self) -> list[dict]:
@@ -145,6 +147,8 @@ class DevicePart:
         task.step("pair", "Starting")
         p, host = Pairing(self.app.store, self._network, lambda state: None), self.app.host
         self.pairing = p
+        self.pairing_result = None
+        outcome = "failed"
         awake = False
         try:
             p.start()
@@ -172,8 +176,14 @@ class DevicePart:
             if not p.record:
                 raise UserError(p.reason, "log")
             self._keep(p.record)
+            outcome = "paired"
+        except Cancelled:
+            outcome = "cancelled"
+            raise
         finally:
             p.stop()
+            # PiP can miss the final live frame. An older saved record doesn't prove this attempt succeeded.
+            self.pairing_result = outcome
             self.pairing = None
             if awake:
                 host.keep_running(False)

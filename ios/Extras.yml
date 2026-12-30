@@ -25,7 +25,7 @@ targets:
     info:
       path: Widgets/Info.plist
       properties:
-        CFBundleShortVersionString: "0.2.0"
+        CFBundleShortVersionString: "0.2.1"
         CFBundleVersion: "1"
         IceGroup: "$(ICE_GROUP)"
         NSExtension:
@@ -41,7 +41,7 @@ targets:
     info:
       path: Share/Info.plist
       properties:
-        CFBundleShortVersionString: "0.2.0"
+        CFBundleShortVersionString: "0.2.1"
         CFBundleVersion: "1"
         IceGroup: "$(ICE_GROUP)"
         NSExtension:

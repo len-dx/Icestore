@@ -6,7 +6,7 @@
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>0.2.0</string>
+  <key>CFBundleShortVersionString</key><string>0.2.1</string>
   <key>IceGroup</key><string>$(ICE_GROUP)</string>
   <key>NSSupportsLiveActivities</key><true/>
   <key>NSFaceIDUsageDescription</key><string>Unlock the Icestore interface with Face ID.</string>

@@ -252,6 +252,20 @@ def test_pip_video_attributes_and_keep_playing(pairing):
     pairing.tasks.active()[0].cancel()
 
 
+@pytest.mark.parametrize("result, expected", [
+    ("paired", "Paired"), ("failed", "That did not work"), ("cancelled", "Pairing cancelled"),
+])
+def test_pip_when_last_pairing_frame_is_missed(pairing, result, expected):
+    p = pairing.page
+    pairing.more["device"].update(paired=True, pairing={"state": "code", "code": "012345"})
+    p.evaluate("CanvasRenderingContext2D.prototype.fillText = (text,x,y) => { if (y === 158) window.statusLine = text; }")
+    p.get_by_role("button", name="Show the code over Settings").click()
+    # Even a failed retry can leave an older pairing record on the device.
+    pairing.more["device"].update(pairing=None, pairing_result=result)
+    p.wait_for_function("() => ['Paired', 'That did not work', 'Pairing cancelled'].includes(window.statusLine)", timeout=5000)
+    assert p.evaluate("window.statusLine") == expected
+
+
 def test_reopen_picture_with_active_code(pairing):
     p = pairing.page
     pairing.more["device"]["pairing"] = {"state": "code", "code": "012345"}

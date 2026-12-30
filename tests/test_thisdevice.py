@@ -82,6 +82,7 @@ def test_pair_from_settings_then_check(app, device):
     assert settings.pair(app.device.pairing.port, code) == "paired"
     assert t.wait(20) and t.state == "done" and "iOS 27.0.1" in t.result["text"]
     s = app.state()["device"]
+    assert s["pairing_result"] == "paired"
     assert s["paired"] and s["vpn"] and s["pairing"] is None and s["ios"] == "27.0.1" and app.device.udid == UDID
     again = App(app.host, Store(app.host.data_dir), FakeClient())
     assert again.device.udid == UDID and again.state()["device"]["paired"]
@@ -98,6 +99,7 @@ def test_pairing_can_be_stopped(app, monkeypatch):
     t.cancel()
     assert t.wait(10) and t.state == "cancelled" and app.device.pairing is None
     assert not app.host.kept and app.state()["device"]["pairing"] is None
+    assert app.state()["device"]["pairing_result"] == "cancelled"
 
 
 def test_wrong_code_clears_and_next_attempt_gets_a_new_code(app, monkeypatch):
@@ -128,6 +130,7 @@ def test_no_wifi(app, monkeypatch):
     monkeypatch.setattr("icestore.thisdevice.DevicePart._network", lambda self: None)
     t = start(app, "pair")
     assert t.wait(10) and "Wi-Fi" in t.error["text"]
+    assert app.state()["device"]["pairing_result"] == "failed"
 
 
 def test_local_network_refused_message(app, monkeypatch):

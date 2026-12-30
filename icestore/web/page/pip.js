@@ -31,6 +31,7 @@ const LINES = {
   connected: ["Starting pairing…", "Keep Icestore open"],
   wrong_code: ["That was not the code", "Tap Pair with Icestore again"],
   paired: ["Paired", "Go back to Icestore"],
+  cancelled: ["Pairing cancelled", "Go back to Icestore"],
   failed: ["That did not work", "Go back to Icestore"],
 };
 
@@ -154,7 +155,8 @@ state.subscribe((now) => {
     shown = p;
   } else if (pairing) {
     pairing = false;
-    if (shown.state !== "paired") shown = { state: "failed", code: "" };
+    shown = { state: now.device.pairing_result ?? (shown.state === "paired" ? "paired" : "failed"), code: "" };
+    draw();
     if (pipWanted) {
       const wait = Math.max(0, 4 - (Date.now() - pipSince) / 1000);
       closePicture(Math.max(4, wait));
